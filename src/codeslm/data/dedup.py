@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import random
 from collections import defaultdict
+from dataclasses import dataclass
 
 from codeslm.data.records import CodeRecord, Decision
 
@@ -48,38 +49,57 @@ def mark_exact_duplicates(records: list[CodeRecord], decisions: list[Decision]) 
 
 def mark_near_duplicates(records: list[CodeRecord], decisions: list[Decision], *, threshold: float, seed: int) -> None:
     """Exclude later near-duplicates of a kept record. Updates ``decisions`` in place."""
-    if not 0.0 < threshold <= 1.0:
-        raise ValueError("jaccard threshold must be in (0, 1]")
-    candidates = [index for index, decision in enumerate(decisions) if decision.disposition == "keep"]
-    if len(candidates) < 2:
-        return
-    hasher = MinHasher(num_perm=_NUM_PERM, seed=seed)
-    signatures = {index: hasher.signature(records[index].content) for index in candidates}
-    buckets: dict[tuple[int, tuple[int, ...]], list[int]] = defaultdict(list)
-    for index in candidates:
-        signature = signatures[index]
-        keys = list(_band_keys(signature))
-        matches: set[int] = set()
-        for key in keys:
-            matches.update(buckets[key])
-        duplicate_of: tuple[int, float] | None = None
-        for other in matches:
-            estimate = _agreement(signature, signatures[other])
-            if estimate >= threshold:
-                duplicate_of = (other, estimate)
-                break
-        if duplicate_of is None:
-            for key in keys:
-                buckets[key].append(index)
+    index = NearDuplicateIndex(threshold=threshold, seed=seed)
+    for record_index, record in enumerate(records):
+        if decisions[record_index].disposition != "keep":
             continue
-        other, estimate = duplicate_of
-        _replace(
+        match = index.consider(record.content, record.path)
+        if match is None:
+            continue
+        _replace(       
             decisions,
-            index,
+            record_index,
             "exclude",
             "near_duplicate",
-            f"jaccard={estimate:.3f} kept_index={other} kept_path={records[other].path}",
+            f"jaccard={match.jaccard:.3f} kept_path={match.path}",
         )
+
+
+@dataclass(frozen=True)
+class NearDuplicateMatch:
+    index: int
+    path: str
+    jaccard: float
+
+
+class NearDuplicateIndex:
+    """Incremental MinHash index. A match is not inserted, so the earlier file stays."""
+
+    def __init__(self, *, threshold: float, seed: int) -> None:
+        if not 0.0 < threshold <= 1.0:
+            raise ValueError("jaccard threshold must be in (0, 1]")
+        self.threshold = threshold
+        self._hasher = MinHasher(seed=seed)
+        self._buckets: dict[tuple[int, tuple[int, ...]], list[int]] = defaultdict(list)
+        self._signatures: list[tuple[int, ...]] = []
+        self._paths: list[str] = []
+
+    def consider(self, text: str, path: str) -> NearDuplicateMatch | None:
+        signature = self._hasher.signature(text)
+        matches: set[int] = set()
+        keys = _band_keys(signature)
+        for key in keys:
+            matches.update(self._buckets[key])
+        for other in sorted(matches):
+            estimate = _agreement(signature, self._signatures[other])
+            if estimate >= self.threshold:
+                return NearDuplicateMatch(index=other, path=self._paths[other], jaccard=estimate)
+        kept_index = len(self._signatures)
+        self._signatures.append(signature)
+        self._paths.append(path)
+        for key in keys:
+            self._buckets[key].append(kept_index)
+        return None
 
 
 class MinHasher:

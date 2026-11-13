@@ -96,6 +96,8 @@ That checkpoint does not exist yet. The command is ready for a checkpoint produc
 
 ## CPU smoke
 
+The first CodeParrot pull is local: 20,000 permissive training files in `data/interim/codeparrot_clean_train.jsonl`, with the license report in `data/reports/`. The validation split was not downloaded and the tokenizer was not trained on it.
+
 `python scripts/smoke_cpu.py` connects the local pieces on synthetic Python. It filters licenses and secrets, trains a 300-token tokenizer, takes one CPU optimizer step, writes a checkpoint, generates four tokens, and executes the function that survived filtering. It does not use the GPU and it does not download data. A random one-step model is not expected to emit working code. The execution check uses the synthetic function.
 
 ## License
