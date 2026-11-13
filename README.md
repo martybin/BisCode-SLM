@@ -65,6 +65,8 @@ The script reads local files only. A JSONL corpus uses each `content` field as o
 
 The 32,000-token tokenizer trained on the kept CodeParrot training file is in `tokenizer/codeparrot-32k`. It was not trained on the validation split. That file encodes the 20,000 documents as 46.2 million tokens, about 3.79 characters per token.
 
+One experimental GPU pass over that training file is configured in `configs/training/base_one_pass.yaml`. Run it with `python scripts/train_one_pass.py`. Checkpoints go to `checkpoints/base-one-pass/` and TensorBoard logs to `logs/base-one-pass/`. The validation split is not read.
+
 ## Data pipeline
 
 `CodeModel` is the decoder-only network: pre-norm RMSNorm, RoPE, grouped-query attention through PyTorch SDPA, SwiGLU, and a tied embedding. `CodeModel.from_config` reads a model YAML. A CPU test checks the 168,059,904-parameter baseline.

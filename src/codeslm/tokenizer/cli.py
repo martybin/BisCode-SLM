@@ -17,7 +17,6 @@ from codeslm.config.schema import TokenizerSpec, find_project_root, load_model_c
 from codeslm.tokenizer.bpe import train_tokenizer
 from codeslm.tokenizer.errors import TokenizerError
 
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train a byte-level BPE tokenizer from local files.")
     parser.add_argument("--config", type=Path, required=True, help="Model YAML whose special tokens are used.")

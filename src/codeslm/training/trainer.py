@@ -134,6 +134,7 @@ class Trainer:
         *,
         max_steps: int,
         eval_batches: Iterator[Batch] | None = None,
+        checkpoint_every: int = 0,
     ) -> FitResult:
         """Run optimizer updates until ``max_steps`` or the token budget's caller stops."""
         if max_steps < 1:
@@ -144,6 +145,13 @@ class Trainer:
                 micros = self._next_batches(batches, self.settings.gradient_accumulation_steps, "training")
                 result = self.training_step(micros)
                 last_loss = result.loss
+                self._report_step(result)
+                if (
+                    checkpoint_every > 0
+                    and self.checkpoint_dir is not None
+                    and self.completed_steps % checkpoint_every == 0
+                ):
+                    self.save_checkpoint(self.checkpoint_dir / f"step_{self.completed_steps:08d}.pt")
                 if (
                     self.settings.eval_every_steps > 0
                     and self.completed_steps % self.settings.eval_every_steps == 0
@@ -155,6 +163,8 @@ class Trainer:
                     )
                     if self._writer is not None:
                         self._writer.add_scalar("eval/loss", observed, self.completed_steps)
+            if self.checkpoint_dir is not None and self.completed_steps > 0:
+                self.save_checkpoint(self.checkpoint_dir / f"step_{self.completed_steps:08d}.pt")
         except KeyboardInterrupt:
             if self.checkpoint_dir is not None:
                 self.save_checkpoint(self.checkpoint_dir / "interrupt.pt")
@@ -299,6 +309,18 @@ class Trainer:
         self.optimizer.zero_grad(set_to_none=True)
         return float(grad_norm)
 
+    def _report_step(self, result: StepResult) -> None:
+        if result.step % self.settings.log_every_steps != 0:
+            return
+        memory = ""
+        if self.device.type == "cuda":
+            memory = f" gpu_gib {torch.cuda.max_memory_allocated(self.device) / 1024**3:.2f}"
+        print(
+            f"step {result.step} loss {result.loss:.4f} lr {result.learning_rate:.6g} "
+            f"grad {result.grad_norm:.3f} tok/s {result.tokens_per_second:.0f}{memory}",
+            flush=True,
+        )
+
     def _log(self, result: StepResult) -> None:
         if self._writer is None or result.step % self.settings.log_every_steps != 0:
             return
@@ -310,6 +332,7 @@ class Trainer:
         self._writer.add_scalar("train/flops", result.flops, result.step)
         if self.device.type == "cuda":
             self._writer.add_scalar("train/gpu_memory_bytes", torch.cuda.max_memory_allocated(self.device), result.step)
+        self._writer.flush()
 
     @contextmanager
     def _autocast(self) -> Any:
