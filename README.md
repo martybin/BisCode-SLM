@@ -94,6 +94,10 @@ That checkpoint does not exist yet. The command is ready for a checkpoint produc
 
 `perplexity` scores next-token loss on batches you already have. It does not load a benchmark. `check_syntax` parses Python with `ast`. `execute_functions` runs each candidate in a separate interpreter with a timeout, a CPU limit, a memory limit, and a clean environment. The report includes pass rate, syntax-error rate, runtime-error rate, and test pass rate. The child process is not a container, and HumanEval has not been downloaded.
 
+## CPU smoke
+
+`python scripts/smoke_cpu.py` connects the local pieces on synthetic Python. It filters licenses and secrets, trains a 300-token tokenizer, takes one CPU optimizer step, writes a checkpoint, generates four tokens, and executes the function that survived filtering. It does not use the GPU and it does not download data. A random one-step model is not expected to emit working code. The execution check uses the synthetic function.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Dataset licenses are separate and are recorded in `docs/DATASET_SELECTION.md`.
