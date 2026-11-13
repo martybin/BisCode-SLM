@@ -1,12 +1,13 @@
 """Tokenizer tests on a synthetic corpus. No dataset download."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from codeslm.config.schema import TokenizerSpec, load_model_config
 from codeslm.tokenizer import TokenizerError, train_tokenizer
-from codeslm.tokenizer.cli import main
+from codeslm.tokenizer.cli import main, read_jsonl_contents
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,6 +112,54 @@ def test_rejects_empty_corpus_and_a_vocab_below_the_byte_alphabet() -> None:
         train_tokenizer([PYTHON, ""], _spec(300))
     with pytest.raises(TokenizerError, match="vocab_size"):
         train_tokenizer([PYTHON], _spec(32))
+
+
+def test_jsonl_uses_content_and_refuses_validation(tmp_path: Path) -> None:
+    corpus = tmp_path / "train.jsonl"
+    corpus.write_text(
+        "\n".join(
+            [
+                json.dumps({"content": PYTHON, "role": "train"}),
+                json.dumps({"content": SQL}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert read_jsonl_contents(corpus) == [PYTHON, SQL]
+    output = tmp_path / "jsonl-out"
+    status = main(
+        [
+            "--config",
+            str(ROOT / "configs/model/smoke.yaml"),
+            "--corpus",
+            str(corpus),
+            "--output",
+            str(output),
+            "--vocab-size",
+            "280",
+            "--min-frequency",
+            "1",
+        ]
+    )
+    assert status == 0
+    assert (output / "length_statistics.json").is_file()
+    heldout = tmp_path / "codeparrot-clean-valid.jsonl"
+    heldout.write_text(json.dumps({"content": PYTHON}) + "\n", encoding="utf-8")
+    status = main(
+        [
+            "--config",
+            str(ROOT / "configs/model/smoke.yaml"),
+            "--corpus",
+            str(heldout),
+            "--output",
+            str(tmp_path / "rejected"),
+            "--vocab-size",
+            "280",
+        ]
+    )
+    assert status == 1
+    assert not (tmp_path / "rejected").exists()
 
 
 def test_cli_writes_a_small_tokenizer_and_refuses_a_mostly_reserved_vocab(tmp_path: Path) -> None:

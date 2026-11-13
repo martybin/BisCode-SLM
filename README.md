@@ -61,7 +61,9 @@ python scripts/train_tokenizer.py \
   --vocab-size 280
 ```
 
-The script reads local files only. If more than half of the requested vocabulary would be unused reserved ids, it exits without writing the file. That is the guard against training the 32,000-token vocabulary on a handful of samples.
+The script reads local files only. A JSONL corpus uses each `content` field as one document and refuses a validation path. If more than half of the requested vocabulary would be unused reserved ids, it exits without writing the file.
+
+The 32,000-token tokenizer trained on the kept CodeParrot training file is in `tokenizer/codeparrot-32k`. It was not trained on the validation split. That file encodes the 20,000 documents as 46.2 million tokens, about 3.79 characters per token.
 
 ## Data pipeline
 
