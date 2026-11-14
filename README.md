@@ -94,6 +94,12 @@ python scripts/generate.py \
 
 That checkpoint does not exist yet. The command is ready for a checkpoint produced by an approved training run.
 
+## Local chat
+
+`python scripts/serve.py --device cuda` loads the one-pass checkpoint and opens a chat page at `http://127.0.0.1:8000`. A natural-language request is turned into a code comment plus `def`, then the model continues it. The page can save that text into a file path you choose. It does not browse a repository or edit VS Code by itself.
+
+The same process exposes an OpenAI-compatible API at `http://127.0.0.1:8000/v1`. The Continue extension can use the model entry in `vscode/continue.yaml`.
+
 ## Evaluation
 
 `perplexity` scores next-token loss on batches you already have. It does not load a benchmark. `check_syntax` parses Python with `ast`. `execute_functions` runs each candidate in a separate interpreter with a timeout, a CPU limit, a memory limit, and a clean environment. The report includes pass rate, syntax-error rate, runtime-error rate, and test pass rate. The child process is not a container, and HumanEval has not been downloaded.
