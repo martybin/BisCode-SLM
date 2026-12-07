@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 1 is in place: project layout, configuration, dependency pins, and hardware diagnostics.
+Phase 2 is in place: the configured 7B checkpoint loads in 4-bit on this GPU. LoRA training is not implemented yet.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -51,10 +51,12 @@ These packages were already installed together. doctor reads them and does not u
 | uvicorn | 0.54.0 |
 | tensorboard | 2.21.0 |
 | pytest | 9.2.0 |
+| peft | 0.22.0 |
+| bitsandbytes | 0.50.2 |
 
-An earlier check in this session reported `huggingface_hub` 2.4.0. By the time `bistuncoder doctor` ran, the same virtualenv reported 2.6.0. PyTorch stayed `2.15.0+cu132` with CUDA available, so the pin matches 2.6.0. doctor does not downgrade it.
+`peft` 0.22.0 and `bitsandbytes` 0.50.2 were installed with a dry-run that showed they would not replace torch. After installation, `torch.__version__` was still `2.15.0+cu132` and CUDA stayed available.
 
-`peft`, `trl`, `bitsandbytes`, and `unsloth` are not installed. They stay out of the pin list until a later phase checks that installing them leaves this CUDA build of PyTorch in place.
+Unsloth 2026.12.3 requires `torch<2.15.0` and also caps Transformers and Datasets below the versions already installed. It was not installed. `trl` is not installed yet.
 
 Do not run `pip install -r requirements.txt` on this machine. That can replace `torch 2.15.0+cu132`.
 
@@ -65,7 +67,10 @@ From the repository root, with the existing virtualenv:
 ```bash
 .venv/bin/python -m pip install -e . --no-deps
 .venv/bin/bistuncoder doctor
+.venv/bin/bistuncoder model download
+.venv/bin/bistuncoder model load --generate-tokens 16
 .venv/bin/python -m pytest -q
+BISTUNCODER_GPU_TESTS=1 .venv/bin/python -m pytest -q tests/test_model_load_gpu.py
 ```
 
 `make doctor` and `make test` call the same commands. `make install` is the editable install with `--no-deps`.
@@ -94,7 +99,7 @@ tests/
 
 ## Doctor result on this machine
 
-`.venv/bin/python -m pytest -q` reported 26 passed. `.venv/bin/bistuncoder doctor --strict` then exited 0.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The phase 2 suite reports 38 passed, with the weight-load test skipped unless `BISTUNCODER_GPU_TESTS=1`. That load test passed.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -105,14 +110,43 @@ tests/
 
 This GPU reports less memory than the 12 GiB planning budget. doctor did not change the model.
 
+## 4-bit load
+
+`bistuncoder model download` checks the local snapshot and does not download again when `models/qwen-coder-7b` is complete. That directory is `unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit` at commit `4858886f896bd05db823557fc5cbc4ac28342af7`. The configured model id remains `Qwen/Qwen2.5-Coder-7B-Instruct`.
+
+`bistuncoder model load` loads `Qwen2ForCausalLM` with the checkpoint's NF4 config, double quantization, and bfloat16 compute. `trust_remote_code` stays false. SDPA is the attention implementation. Pretrained parameters are frozen. Qwen3.5-9B is registered as `Qwen3_5ForConditionalGeneration` plus `AutoProcessor` and is not loaded by the default command.
+
+## Load result on this machine
+
+Command:
+
+```bash
+.venv/bin/bistuncoder model load --json --generate-tokens 16
+```
+
+Exit code 0. Measured report:
+
+- Architecture: `Qwen2ForCausalLM`, model type `qwen2`, attention `sdpa`
+- Backend: Transformers + bitsandbytes
+- Quantization: NF4, double quant, compute dtype bfloat16
+- Logical parameters: 7,615,616,512. Trainable: 0. All stored weights on `cuda:0`
+- Weight file: 5,547,254,632 bytes. Model footprint: 5,443,300,864 bytes
+- Peak allocated VRAM during the probe: 5,600,235,008 bytes
+- Forward logits shape `[1, 39, 152064]`, all finite
+- Greedy 16-token continuation of "Write a Python function that reverses a string.":
+
+```python
+def reverse_string(s):
+    # Initialize an empty string to store
+```
+
+The 1.5B and 3B checkpoints were not downloaded. Qwen3.5-9B weights were not downloaded. Its `config.json` was fetched only to record the architecture.
+
 ## What is not tested yet
 
-Phase 1 does not load a model. These parts are still untested because their code is not written:
-
-- 4-bit NF4 loading and Unsloth
-- LoRA target modules on a real Qwen architecture
-- dataset download and cleaning
-- a forward/backward VRAM sweep
-- training, checkpoints, chat, the API, and export
-
-The live doctor test does run on the GPU that is installed in this machine. It checks that CUDA is visible and that the resolved precision flags are not both true. It does not allocate a model.
+- The Unsloth package, because installing it would replace PyTorch
+- LoRA adapters on the loaded model
+- Dataset download and cleaning
+- A forward/backward sweep across sequence lengths
+- Training, checkpoints, chat, the API, and export
+- Loading `Qwen/Qwen3.5-9B` weights

@@ -51,9 +51,9 @@ TRACKED_PACKAGES: tuple[PackageSpec, ...] = (
     PackageSpec("uvicorn", "0.54.0", "optional"),
     PackageSpec("tensorboard", "2.21.0", "optional"),
     PackageSpec("pytest", "9.2.0", "optional"),
-    PackageSpec("peft", None, "training"),
+    PackageSpec("peft", "0.22.0", "training"),
+    PackageSpec("bitsandbytes", "0.50.2", "training"),
     PackageSpec("trl", None, "training"),
-    PackageSpec("bitsandbytes", None, "training"),
     PackageSpec("unsloth", None, "training"),
     PackageSpec("torchvision", None, "protected"),
     PackageSpec("torchaudio", None, "protected"),
@@ -544,6 +544,13 @@ def build_hardware_report(
         for item in packages
         if item.role == "training" and item.status == "missing"
     ]
+    if "unsloth" in missing_training:
+        warnings.append(
+            "Unsloth is not installed. The 2026.12.3 release requires torch<2.15.0 "
+            "and would replace torch 2.15.0+cu132. 4-bit loading uses Transformers "
+            "and bitsandbytes."
+        )
+        missing_training = [name for name in missing_training if name != "unsloth"]
     if missing_training:
         warnings.append(
             "These training packages are not installed and have no verified pin "
@@ -585,7 +592,7 @@ def build_hardware_report(
     if gpu.compute_capability is not None and gpu.compute_capability[0] >= 10:
         warnings.append(
             f"GPU compute capability is {format_capability(gpu.compute_capability)}. "
-            "bitsandbytes and Unsloth kernels are not verified on this capability yet."
+            "Confirm 4-bit kernels with `bistuncoder model load` before training."
         )
 
     configured_id = model.get("configured_id")

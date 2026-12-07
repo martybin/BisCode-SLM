@@ -24,3 +24,8 @@ fastapi==0.162.5
 uvicorn==0.54.0
 tensorboard==2.21.0
 pytest==9.2.0
+peft==0.22.0
+bitsandbytes==0.50.2
+
+# Not pinned: unsloth 2026.12.3 requires torch<2.15.0 and would replace
+# torch 2.15.0+cu132. trl is not pinned until that same check is done.

@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("model", "download"): 2,
     ("data", "download"): 3,
     ("data", "prepare"): 3,
     ("data", "validate"): 3,
@@ -66,7 +65,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     model = sub.add_parser("model", help="Model registry commands.")
     model_sub = model.add_subparsers(dest="model_command", required=True)
-    model_sub.add_parser("download", help="Download the configured pretrained model.")
+    download_model = model_sub.add_parser(
+        "download",
+        help="Ensure the configured pretrained snapshot is on disk.",
+    )
+    download_model.add_argument("--json", action="store_true")
+    load_model = model_sub.add_parser(
+        "load",
+        help="Load the configured model in 4-bit and run a short probe.",
+    )
+    load_model.add_argument("--json", action="store_true")
+    load_model.add_argument("--generate-tokens", type=int, default=16)
 
     data = sub.add_parser("data", help="Dataset commands.")
     data_sub = data.add_subparsers(dest="data_command", required=True)
@@ -188,12 +197,67 @@ def run_doctor(json_output: bool, strict: bool) -> int:
     return 0
 
 
+def run_model_download(json_output: bool) -> int:
+    from bistuncoder.models.loader import ModelLoadError, ensure_snapshot
+    from bistuncoder.models.registry import ModelConfigError
+
+    try:
+        info = ensure_snapshot(find_project_root(), download=True)
+    except (ModelLoadError, ModelConfigError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    payload = info.to_dict()
+    if json_output:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"Model id: {payload['model_id']}")
+        print(f"Checkpoint: {payload['checkpoint_repo']} @ {payload['revision']}")
+        print(f"Path: {payload['path']}")
+        print(f"Architecture: {payload['architecture']} ({payload['model_type']})")
+        print(
+            "Quantization: "
+            f"{payload['quant_type']}, double_quant={payload['double_quant']}, "
+            f"compute_dtype={payload['compute_dtype']}"
+        )
+        print(f"Safetensors tensors: {payload['tensor_count']}")
+        print(f"Weight bytes: {payload['weight_bytes']}")
+        print(f"Chat template: {payload['chat_template']}")
+        print("Already present." if payload["already_present"] else "Download finished.")
+    return 0
+
+
+def run_model_load(json_output: bool, generate_tokens: int) -> int:
+    from bistuncoder.models.loader import ModelLoadError, load_pretrained
+
+    from bistuncoder.models.registry import ModelConfigError
+
+    try:
+        report = load_pretrained(
+            find_project_root(),
+            generate_tokens=generate_tokens,
+        )
+    except (ModelLoadError, ModelConfigError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps(report, indent=2))
+    else:
+        print(json.dumps(report, indent=2))
+    if not report.get("forward_ok"):
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     command = args.command
     if command == "doctor":
         return run_doctor(json_output=args.json, strict=args.strict)
+    if command == "model" and args.model_command == "download":
+        return run_model_download(json_output=args.json)
+    if command == "model" and args.model_command == "load":
+        return run_model_load(json_output=args.json, generate_tokens=args.generate_tokens)
 
     subcommand = None
     if command == "model":

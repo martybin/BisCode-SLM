@@ -6,7 +6,12 @@ model:
   use_safetensors: true
   prefer_unsloth: true
   revision: null
-  local_path: null
+  # Local snapshot of unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit.
+  # Hub commit 4858886f896bd05db823557fc5cbc4ac28342af7. The base model id
+  # stays Qwen/Qwen2.5-Coder-7B-Instruct. This is not a smaller model.
+  local_path: models/qwen-coder-7b
+  checkpoint_repo: unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit
+  checkpoint_revision: 4858886f896bd05db823557fc5cbc4ac28342af7
 
 registry:
   - id: Qwen/Qwen2.5-Coder-1.5B-Instruct
@@ -23,15 +28,24 @@ registry:
     family: qwen2.5
     parameters_b: 7
     default: true
+    loader: qwen2
+    architecture: Qwen2ForCausalLM
+    model_type: qwen2
     unsloth_4bit: unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit
-    unsloth_verified: false
+    # The 4-bit checkpoint loaded with Transformers + bitsandbytes.
+    # The Unsloth package itself is not installed.
+    unsloth_verified: true
   - id: Qwen/Qwen3.5-9B
     family: qwen3.5
     parameters_b: 9
     loader: qwen3_5
+    architecture: Qwen3_5ForConditionalGeneration
+    model_type: qwen3_5
     unsloth_verified: false
     notes: >
-      Load this with the Qwen3.5 architecture and processor.
-      Do not assume Qwen2.5 compatibility.
+      Hub config.json (commit c202236235762e1c871ad0ccb60c8ee5ba337b9a) says
+      model_type qwen3_5 and architecture Qwen3_5ForConditionalGeneration,
+      with a text config and a vision config. Load that class and
+      AutoProcessor. Do not load this id as Qwen2ForCausalLM.
 
 local_directories: []

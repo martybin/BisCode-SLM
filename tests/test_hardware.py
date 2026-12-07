@@ -241,6 +241,8 @@ def test_collect_live_report_matches_repository_config():
     assert report.memory["disk_free_bytes"] > 0
     names = {item["name"]: item for item in report.dependencies}
     assert names["torch"]["status"] == "matches_tested"
-    assert names["peft"]["status"] == "missing"
+    assert names["peft"]["status"] == "matches_tested"
+    assert names["bitsandbytes"]["status"] == "matches_tested"
     assert names["unsloth"]["status"] == "missing"
+    assert names["trl"]["status"] == "missing"
     assert report.strict_failures == []

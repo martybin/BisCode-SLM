@@ -29,9 +29,23 @@ def test_model_config_pins_the_7b_instruct_model():
         "Qwen/Qwen2.5-Coder-7B-Instruct",
         "Qwen/Qwen3.5-9B",
     ]
+    assert model["local_path"] == "models/qwen-coder-7b"
+    assert model["checkpoint_repo"] == "unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit"
+    assert model["checkpoint_revision"] == "4858886f896bd05db823557fc5cbc4ac28342af7"
     qwen35 = next(item for item in data["registry"] if item["family"] == "qwen3.5")
     assert qwen35["loader"] == "qwen3_5"
-    assert all(item["unsloth_verified"] is False for item in data["registry"])
+    assert qwen35["architecture"] == "Qwen3_5ForConditionalGeneration"
+    assert qwen35["model_type"] == "qwen3_5"
+    qwen2 = next(item for item in data["registry"] if item["id"] == DEFAULT_MODEL_ID)
+    assert qwen2["architecture"] == "Qwen2ForCausalLM"
+    assert qwen2["model_type"] == "qwen2"
+    assert qwen2["unsloth_verified"] is True
+    unverified = [item["id"] for item in data["registry"] if item["unsloth_verified"] is not True]
+    assert unverified == [
+        "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+        "Qwen/Qwen2.5-Coder-3B-Instruct",
+        "Qwen/Qwen3.5-9B",
+    ]
 
 
 def test_qlora_defaults_match_the_12gb_profile():

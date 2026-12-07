@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bistuncoder"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local QLoRA fine-tuning for a pretrained coding model."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,8 +27,9 @@ dependencies = [
 [project.optional-dependencies]
 # Not verified against torch 2.15.0+cu132 on Python 3.14 yet.
 # Install these only after checking they do not replace the CUDA torch wheel.
-train = ["peft", "trl", "bitsandbytes"]
-unsloth = ["unsloth"]
+# trl is intentionally absent until a later phase checks it does not replace torch.
+# unsloth 2026.12.3 requires torch<2.15 and is not an extra for that reason.
+train = ["peft==0.22.0", "bitsandbytes==0.50.2"]
 api = ["fastapi>=0.162.5", "uvicorn>=0.54.0"]
 dev = ["pytest>=9.2.0", "tensorboard>=2.21.0"]
 
