@@ -1,0 +1,27 @@
+evaluation:
+  # Generation settings shared by the base model and the adapter.
+  max_new_tokens: 256
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
+  dynamic_execution: sandbox_required
+  disable_dynamic_execution_without_sandbox: true
+
+benchmarks:
+  builtin:
+    - humaneval
+    - mbpp
+  custom:
+    - python_functions
+    - fastapi
+    - sql
+    - javascript
+    - typescript
+    - golang
+    - laravel
+    - debugging
+    - persian_coding
+  notes: >
+    Keep benchmark answers out of the training split.
+    Report measured scores only. A lower training loss is not treated as
+    an improvement until the held-out comparison says so.

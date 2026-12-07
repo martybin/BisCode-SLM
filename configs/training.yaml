@@ -1,0 +1,57 @@
+training:
+  max_seq_length: 1024
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 16
+  learning_rate: 0.0001
+  num_train_epochs: 1
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  optim: paged_adamw_8bit
+  lr_scheduler_type: cosine
+  gradient_checkpointing: true
+  bf16: auto
+  fp16: auto
+  logging_steps: 5
+  eval_steps: 100
+  save_steps: 100
+  save_total_limit: 3
+  seed: 42
+  # Packing stays off until assistant-only masking is verified with it.
+  packing: false
+
+profiles:
+  smoke:
+    max_samples: 100
+    max_seq_length: 512
+    max_steps: 20
+    num_train_epochs: 1
+  starter:
+    max_samples: 3000
+    max_seq_length: 1024
+    num_train_epochs: 1
+  standard:
+    max_samples: 12000
+    max_seq_length: 1024
+    num_train_epochs: 1
+  advanced:
+    max_samples: null
+    max_seq_length: 2048
+    num_train_epochs: 1
+
+sequence_length_candidates:
+  - 512
+  - 1024
+  - 2048
+  - 4096
+
+oom_policy:
+  steps:
+    - reduce_sequence_length
+    - reduce_lora_rank
+    - attention_only_adapters
+    - memory_efficient_training
+    - recommend_smaller_model
+  never_switch_model_automatically: true
+  never_continue_after_incomplete_optimizer_step: true

@@ -1,0 +1,12 @@
+inference:
+  host: 127.0.0.1
+  port: 8000
+  adapter: null
+  max_new_tokens: 512
+  temperature: 0.2
+  top_p: 0.95
+  top_k: 50
+  repetition_penalty: 1.05
+  system_prompt: "You are BistunCoder, an expert coding assistant."
+  # Public bind addresses are rejected by the server until authentication exists.
+  allow_public_bind: false

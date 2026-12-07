@@ -13,24 +13,40 @@ build/
 .env
 .mlflow/
 mlruns/
+wandb/
+.cache/
+hf_home/
 
+models/**
+!models/.gitkeep
+adapters/**
+!adapters/.gitkeep
 checkpoints/**
 !checkpoints/.gitkeep
+outputs/**
+!outputs/.gitkeep
 logs/**
 !logs/.gitkeep
-tokenizer/**
-!tokenizer/.gitkeep
-experiments/runs/
 
+datasets/raw/**
+!datasets/raw/.gitkeep
+datasets/processed/**
+!datasets/processed/.gitkeep
+datasets/evaluation/runs/
+
+# Previous layout, kept ignored if those directories reappear.
 data/raw/**
 data/interim/**
 data/processed/**
 data/tokenized/**
 data/reports/**
-!data/**/.gitkeep
+tokenizer/**
+experiments/runs/
 
 *.pt
 *.pth
 *.bin
 *.safetensors
 *.ckpt
+*.gguf
+*.onnx

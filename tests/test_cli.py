@@ -1,0 +1,59 @@
+"""CLI behavior that must hold before any training code exists."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from bistuncoder.cli import main, render_report
+from bistuncoder.utils.hardware import collect_hardware_report, find_project_root
+
+ROOT = find_project_root(Path(__file__).resolve())
+
+
+def test_doctor_json_exits_zero_and_prints_live_report(capsys):
+    code = main(["doctor", "--json"])
+    captured = capsys.readouterr()
+    assert code == 0
+    payload = json.loads(captured.out)
+    assert payload["model"]["configured_id"] == "Qwen/Qwen2.5-Coder-7B-Instruct"
+    assert payload["model"]["allow_silent_fallback"] is False
+    assert payload["precision"]["bf16"] is True
+    assert payload["precision"]["fp16"] is False
+    assert payload["gpu"]["available"] is True
+    assert payload["strict_failures"] == []
+    assert captured.err == ""
+
+
+def test_doctor_strict_passes_on_this_machine():
+    assert main(["doctor", "--json", "--strict"]) == 0
+
+
+def test_train_parses_and_does_not_launch(capsys):
+    code = main(["train", "--profile", "smoke"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "not implemented yet" in captured.err
+    assert "phase 7" in captured.err
+    assert "Nothing was launched." in captured.err
+    assert captured.out == ""
+
+
+def test_data_download_does_not_fetch(capsys):
+    code = main(["data", "download", "--profile", "starter"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "phase 3" in captured.err
+    assert "Nothing was launched." in captured.err
+
+
+def test_render_report_includes_model_and_dtype():
+    from io import StringIO
+
+    report = collect_hardware_report(ROOT)
+    buffer = StringIO()
+    render_report(report, file=buffer)
+    text = buffer.getvalue()
+    assert "Qwen/Qwen2.5-Coder-7B-Instruct" in text
+    assert "bfloat16" in text
+    assert "peft" in text

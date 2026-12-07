@@ -1,7 +1,0 @@
-# Paste this model entry into Continue's config.
-# Continue is the VS Code extension that can call a local OpenAI-compatible server.
-name: BisCode SLM
-provider: openai
-model: codeslm-168m
-apiBase: http://127.0.0.1:8000/v1
-apiKey: local

@@ -1,12 +1,26 @@
-# Direct dependencies. This machine already has them in .venv, including the
-# CUDA wheel torch==2.15.0+cu132. Prefer that environment. A bare
-# `pip install torch` can select a different build.
-PyYAML>=6.0.3
-numpy>=2
-torch>=2.5
-tokenizers>=0.20
-datasets>=3
-safetensors>=0.4
-tensorboard>=2.16
-tqdm>=4.66
-pytest>=8
+# Verified together on Python 3.14.4 with the existing CUDA build of PyTorch.
+# `torch.__version__` on that machine is 2.15.0+cu132 (metadata version 2.15.0).
+#
+# Do not run a blind `pip install -r requirements.txt` if `bistuncoder doctor`
+# already reports CUDA. Pip can replace that wheel. Use:
+#
+#   .venv/bin/python -m pip install -e . --no-deps
+#
+# Training packages (peft, trl, bitsandbytes, unsloth) are intentionally absent.
+# They are not part of the verified set yet.
+
+torch==2.15.0
+transformers==5.22.2
+datasets==5.2.0
+accelerate==1.15.0
+safetensors==0.8.0
+huggingface_hub==2.6.0
+tokenizers==0.23.3
+numpy==2.5.4
+pydantic==2.14.3
+PyYAML==6.0.3
+rich==15.0.0
+fastapi==0.162.5
+uvicorn==0.54.0
+tensorboard==2.21.0
+pytest==9.2.0

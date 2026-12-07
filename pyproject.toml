@@ -3,31 +3,37 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "codeslm"
+name = "bistuncoder"
 version = "0.1.0"
-description = "From-scratch decoder-only coding small language model."
+description = "Local QLoRA fine-tuning for a pretrained coding model."
 readme = "README.md"
-requires-python = ">=3.11"
-license = { text = "MIT" }
+requires-python = ">=3.10"
+license = "MIT"
 authors = [{ name = "Marty" }]
 dependencies = [
-    "PyYAML>=6.0.3",
-    "numpy>=2",
-    "torch>=2.5",
-    "tokenizers>=0.20",
-    "datasets>=3",
-    "safetensors>=0.4",
-    "tensorboard>=2.16",
-    "tqdm>=4.66",
+    "torch>=2.15.0,<2.16",
+    "transformers>=5.22.2,<5.23",
+    "datasets>=5.2.0,<5.3",
+    "accelerate>=1.15.0,<1.16",
+    "safetensors>=0.8.0,<0.9",
+    "huggingface_hub>=2.6.0,<2.7",
+    "tokenizers>=0.23.3,<0.24",
+    "numpy>=2.5.4,<2.6",
+    "pydantic>=2.14.3,<3",
+    "PyYAML>=6.0.3,<7",
+    "rich>=15.0.0,<16",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
-serve = ["fastapi>=0.110", "uvicorn>=0.27"]
-track = ["mlflow>=2"]
+# Not verified against torch 2.15.0+cu132 on Python 3.14 yet.
+# Install these only after checking they do not replace the CUDA torch wheel.
+train = ["peft", "trl", "bitsandbytes"]
+unsloth = ["unsloth"]
+api = ["fastapi>=0.162.5", "uvicorn>=0.54.0"]
+dev = ["pytest>=9.2.0", "tensorboard>=2.21.0"]
 
 [project.scripts]
-codeslm-validate-configs = "codeslm.config.cli:main"
+bistuncoder = "bistuncoder.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

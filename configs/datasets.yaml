@@ -1,0 +1,94 @@
+# Supervised datasets. Downloads stay off until `bistuncoder data download` exists.
+defaults:
+  system_prompt: "You are BistunCoder, an expert coding assistant."
+  seed: 42
+  val_ratio: 0.05
+  test_ratio: 0.05
+  max_seq_length: 1024
+  near_duplicate_threshold: 0.9
+  allow_remote_code: false
+
+profiles:
+  smoke:
+    max_samples_total: 100
+  starter:
+    max_samples_total: 3000
+  standard:
+    max_samples_total: 12000
+  advanced:
+    max_samples_total: null
+
+datasets:
+  magicoder:
+    enabled: true
+    hub_id: ise-uiuc/Magicoder-OSS-Instruct-75K
+    format: huggingface
+    max_samples: 5000
+    fields:
+      user: problem
+      assistant: solution
+      language: lang
+    languages: null
+    notes: >
+      Review usage terms, original code provenance, and synthetic-data
+      restrictions before training.
+
+  opencoder:
+    enabled: true
+    hub_id: OpenCoder-LLM/opc-sft-stage2
+    format: huggingface
+    max_samples: 3000
+    configurations:
+      - educational_instruct
+      - package_instruct
+    notes: >
+      Inspect the actual fields before mapping them.
+      Additional configurations can be listed here.
+
+  commitpackft:
+    enabled: true
+    hub_id: bigcode/commitpackft
+    format: huggingface
+    max_samples: 2000
+    languages:
+      - python
+      - javascript
+      - typescript
+      - go
+      - php
+    fields:
+      - old_contents
+      - new_contents
+      - message
+    classify_all_as_bugfix: false
+    notes: >
+      Build code-editing examples from old contents, new contents, and the
+      commit message. If the dataset loading script is incompatible, use
+      verified static files instead of executing remote code.
+
+  persian_coding:
+    enabled: true
+    path: datasets/custom/persian_coding.jsonl
+    format: jsonl
+    notes: >
+      Only original manually verified examples and authorized translations.
+      The repository ships one starter example, not a large verified corpus.
+
+  company_coding:
+    enabled: true
+    path: datasets/custom/company_coding.jsonl
+    format: jsonl
+    local_only: true
+    strip_secrets: true
+    notes: >
+      User-authorized project examples stay on this machine.
+      Remove secrets, credentials, and personal data before import.
+
+  stack_smol:
+    enabled: false
+    hub_id: bigcode/the-stack-smol
+    format: raw_source
+    objective: continued_pretraining
+    notes: >
+      Disabled by default. Raw source is not mixed into the supervised
+      chat dataset.

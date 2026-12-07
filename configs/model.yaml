@@ -1,0 +1,37 @@
+# Explicit model selection. doctor and the loader refuse to change this on their own.
+model:
+  default_id: Qwen/Qwen2.5-Coder-7B-Instruct
+  allow_silent_fallback: false
+  trust_remote_code: false
+  use_safetensors: true
+  prefer_unsloth: true
+  revision: null
+  local_path: null
+
+registry:
+  - id: Qwen/Qwen2.5-Coder-1.5B-Instruct
+    family: qwen2.5
+    parameters_b: 1.5
+    unsloth_4bit: unsloth/Qwen2.5-Coder-1.5B-Instruct-bnb-4bit
+    unsloth_verified: false
+  - id: Qwen/Qwen2.5-Coder-3B-Instruct
+    family: qwen2.5
+    parameters_b: 3
+    unsloth_4bit: unsloth/Qwen2.5-Coder-3B-Instruct-bnb-4bit
+    unsloth_verified: false
+  - id: Qwen/Qwen2.5-Coder-7B-Instruct
+    family: qwen2.5
+    parameters_b: 7
+    default: true
+    unsloth_4bit: unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit
+    unsloth_verified: false
+  - id: Qwen/Qwen3.5-9B
+    family: qwen3.5
+    parameters_b: 9
+    loader: qwen3_5
+    unsloth_verified: false
+    notes: >
+      Load this with the Qwen3.5 architecture and processor.
+      Do not assume Qwen2.5 compatibility.
+
+local_directories: []
