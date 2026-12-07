@@ -22,7 +22,9 @@ datasets:
   magicoder:
     enabled: true
     hub_id: ise-uiuc/Magicoder-OSS-Instruct-75K
-    format: huggingface
+    local_path: datasets/raw/magicoder
+    format: jsonl
+    weight: 5
     max_samples: 5000
     fields:
       user: problem
@@ -36,19 +38,36 @@ datasets:
   opencoder:
     enabled: true
     hub_id: OpenCoder-LLM/opc-sft-stage2
-    format: huggingface
+    local_path: datasets/raw/opencoder
+    format: parquet
+    weight: 3
     max_samples: 3000
     configurations:
       - educational_instruct
       - package_instruct
+    configuration_weights:
+      educational_instruct: 0.6
+      package_instruct: 0.4
+    fields:
+      educational_instruct:
+        user: instruction
+        assistant: output
+        code: code
+      package_instruct:
+        user: instruction
+        assistant: output
+        tag: tag
     notes: >
-      Inspect the actual fields before mapping them.
+      Local files use instruction and output. educational_instruct also has
+      code, entry_point, and testcase. package_instruct also has tag.
       Additional configurations can be listed here.
 
   commitpackft:
     enabled: true
     hub_id: bigcode/commitpackft
-    format: huggingface
+    local_path: datasets/raw/commitpackft
+    format: jsonl
+    weight: 2
     max_samples: 2000
     languages:
       - python
@@ -70,6 +89,8 @@ datasets:
     enabled: true
     path: datasets/custom/persian_coding.jsonl
     format: jsonl
+    include_all: true
+    weight: 1
     notes: >
       Only original manually verified examples and authorized translations.
       The repository ships one starter example, not a large verified corpus.
@@ -78,8 +99,10 @@ datasets:
     enabled: true
     path: datasets/custom/company_coding.jsonl
     format: jsonl
+    include_all: true
     local_only: true
     strip_secrets: true
+    weight: 1
     notes: >
       User-authorized project examples stay on this machine.
       Remove secrets, credentials, and personal data before import.

@@ -1,1 +1,1 @@
-"""Dataset download, cleaning, and formatting. Implemented in phase 3."""
+"""Local dataset snapshots, cleaning, and supervised chat records."""

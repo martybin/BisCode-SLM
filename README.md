@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 2 is in place: the configured 7B checkpoint loads in 4-bit on this GPU. LoRA training is not implemented yet.
+Phase 3 is in place: the local Magicoder, OpenCoder, and CommitPackFT snapshots can be cleaned into a supervised chat set. LoRA training is not implemented yet.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -69,6 +69,10 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder doctor
 .venv/bin/bistuncoder model download
 .venv/bin/bistuncoder model load --generate-tokens 16
+.venv/bin/bistuncoder data download --profile starter
+.venv/bin/bistuncoder data prepare --profile starter
+.venv/bin/bistuncoder data validate --profile starter
+.venv/bin/bistuncoder data preview --profile starter --limit 3
 .venv/bin/python -m pytest -q
 BISTUNCODER_GPU_TESTS=1 .venv/bin/python -m pytest -q tests/test_model_load_gpu.py
 ```
@@ -99,7 +103,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The phase 2 suite reports 38 passed, with the weight-load test skipped unless `BISTUNCODER_GPU_TESTS=1`. That load test passed.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 51 passed and skips the weight-load test unless `BISTUNCODER_GPU_TESTS=1`. That load test passed in phase 2.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -142,11 +146,29 @@ def reverse_string(s):
 
 The 1.5B and 3B checkpoints were not downloaded. Qwen3.5-9B weights were not downloaded. Its `config.json` was fetched only to record the architecture.
 
+## Prepared starter set
+
+`bistuncoder data download --profile starter` found the local snapshots and did not download anything. Dataset scripts were not executed.
+
+`bistuncoder data prepare --profile starter` used the Qwen2 tokenizer and a 1024-token limit. Samples that do not fit are dropped whole. The run kept 3000 records:
+
+| Source | Kept | Role in the mix |
+| --- | --- | --- |
+| Magicoder | 1499 | `problem` to user, `solution` to assistant |
+| OpenCoder | 900 | `instruction` to user, `output` to assistant |
+| CommitPackFT | 600 | commit message plus old file to user, new file to assistant |
+| Persian starter | 1 | the checked example in `datasets/custom/persian_coding.jsonl` |
+| Company file | 0 | `datasets/custom/company_coding.jsonl` is empty |
+
+Splits with seed 42: train 2747, validation 116, test 137. Validation passed, including the check that one group id stays in one split. Persian text is stored as Unicode, and the Python indentation in that example is unchanged.
+
+OpenCoder rejected 46,931 rows as longer than 1024 tokens and 1,788 as benchmark overlap with the local HumanEval and MBPP files. CommitPackFT rejected 4,580 Python files that did not parse. The kept CommitPack rows are edits, and the prompt does not call every commit a bug fix. Stack Smol stayed disabled.
+
 ## What is not tested yet
 
 - The Unsloth package, because installing it would replace PyTorch
 - LoRA adapters on the loaded model
-- Dataset download and cleaning
 - A forward/backward sweep across sequence lengths
 - Training, checkpoints, chat, the API, and export
 - Loading `Qwen/Qwen3.5-9B` weights
+- The standard and advanced data profiles. This run used the starter cap.

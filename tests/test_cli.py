@@ -39,12 +39,21 @@ def test_train_parses_and_does_not_launch(capsys):
     assert captured.out == ""
 
 
-def test_data_download_does_not_fetch(capsys):
-    code = main(["data", "download", "--profile", "starter"])
+def test_data_download_does_not_fetch(monkeypatch, capsys):
+    def fail_download(*args, **kwargs):
+        raise AssertionError("snapshot_download was called")
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fail_download)
+    code = main(["data", "download", "--profile", "starter", "--json"])
     captured = capsys.readouterr()
-    assert code == 2
-    assert "phase 3" in captured.err
-    assert "Nothing was launched." in captured.err
+    assert code == 0
+    payload = json.loads(captured.out)
+    by_name = {item["name"]: item for item in payload["datasets"]}
+    assert by_name["magicoder"]["status"] == "present"
+    assert by_name["opencoder"]["status"] == "present"
+    assert by_name["commitpackft"]["status"] == "present"
+    assert by_name["stack_smol"]["status"] == "disabled"
+    assert captured.err == ""
 
 
 def test_render_report_includes_model_and_dtype():

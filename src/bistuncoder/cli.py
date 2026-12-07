@@ -20,10 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("data", "download"): 3,
-    ("data", "prepare"): 3,
-    ("data", "validate"): 3,
-    ("data", "preview"): 3,
     ("benchmark", None): 5,
     ("evaluate", None): 6,
     ("train", None): 7,
@@ -79,11 +75,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     data = sub.add_parser("data", help="Dataset commands.")
     data_sub = data.add_subparsers(dest="data_command", required=True)
-    download = data_sub.add_parser("download", help="Download configured datasets.")
-    download.add_argument("--profile", default="starter", choices=["smoke", "starter", "standard", "advanced"])
-    data_sub.add_parser("prepare", help="Clean and format supervised samples.")
-    data_sub.add_parser("validate", help="Validate prepared samples.")
+    profiles = ["smoke", "starter", "standard", "advanced"]
+    download = data_sub.add_parser("download", help="Check or fetch static dataset files.")
+    download.add_argument("--profile", default="starter", choices=profiles)
+    download.add_argument("--json", action="store_true")
+    prepare = data_sub.add_parser("prepare", help="Clean, format, and split supervised samples.")
+    prepare.add_argument("--profile", default="starter", choices=profiles)
+    prepare.add_argument("--json", action="store_true")
+    validate = data_sub.add_parser("validate", help="Validate a prepared split.")
+    validate.add_argument("--profile", default="starter", choices=profiles)
+    validate.add_argument("--json", action="store_true")
     preview = data_sub.add_parser("preview", help="Preview prepared samples.")
+    preview.add_argument("--profile", default="starter", choices=profiles)
+    preview.add_argument("--split", default="train", choices=["train", "validation", "test"])
     preview.add_argument("--limit", type=int, default=3)
 
     benchmark = sub.add_parser("benchmark", help="Benchmark VRAM across sequence lengths.")
@@ -248,6 +252,83 @@ def run_model_load(json_output: bool, generate_tokens: int) -> int:
     return 0
 
 
+def run_data_download(json_output: bool) -> int:
+    from bistuncoder.data.downloader import ensure_local_datasets
+    from bistuncoder.data.registry import DataConfigError
+
+    try:
+        report = ensure_local_datasets(find_project_root(), download=True)
+    except DataConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps(report, indent=2))
+    else:
+        for item in report["datasets"]:
+            print(
+                f"{item['name']}: {item['status']}"
+                + (f" ({item.get('bytes', 0)} bytes)" if item["status"] == "present" else "")
+            )
+            for missing in item.get("missing") or []:
+                print(f"  missing {missing}")
+        if report.get("downloaded"):
+            print("Downloaded: " + ", ".join(report["downloaded"]))
+        else:
+            print("No download. Local static files are used, and remote dataset scripts are not run.")
+    missing = [
+        item["name"]
+        for item in report["datasets"]
+        if item["enabled"] and item["status"] == "missing" and item["name"] != "company_coding"
+    ]
+    return 1 if missing else 0
+
+
+def run_data_prepare(profile: str, json_output: bool) -> int:
+    from bistuncoder.data.downloader import DatasetNotFoundError
+    from bistuncoder.data.pipeline import PrepareError, prepare_dataset
+    from bistuncoder.data.registry import DataConfigError
+
+    def progress(message: str) -> None:
+        print(message, file=sys.stderr)
+
+    try:
+        stats = prepare_dataset(find_project_root(), profile, progress=progress)
+    except (PrepareError, DataConfigError, DatasetNotFoundError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps(stats, indent=2))
+    else:
+        print(json.dumps(stats, indent=2))
+    return 0
+
+
+def run_data_validate(profile: str, json_output: bool) -> int:
+    from bistuncoder.data.validation import validate_processed
+
+    report = validate_processed(find_project_root(), profile)
+    text = json.dumps(report, indent=2, ensure_ascii=False)
+    print(text)
+    return 0 if report["ok"] else 1
+
+
+def run_data_preview(profile: str, split: str, limit: int) -> int:
+    from bistuncoder.data.pipeline import PrepareError, preview_records
+
+    try:
+        rows = preview_records(find_project_root(), profile, split=split, limit=limit)
+    except PrepareError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    for index, record in enumerate(rows, start=1):
+        provenance = record.get("provenance", {})
+        print(f"--- {index} {provenance.get('source')} {provenance.get('language')} ---")
+        for message in record.get("messages", []):
+            content = message.get("content", "").replace("\n", " ")
+            print(f"{message.get('role')}: {content[:400]}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -258,6 +339,14 @@ def main(argv: list[str] | None = None) -> int:
         return run_model_download(json_output=args.json)
     if command == "model" and args.model_command == "load":
         return run_model_load(json_output=args.json, generate_tokens=args.generate_tokens)
+    if command == "data" and args.data_command == "download":
+        return run_data_download(json_output=args.json)
+    if command == "data" and args.data_command == "prepare":
+        return run_data_prepare(args.profile, json_output=args.json)
+    if command == "data" and args.data_command == "validate":
+        return run_data_validate(args.profile, json_output=args.json)
+    if command == "data" and args.data_command == "preview":
+        return run_data_preview(args.profile, args.split, args.limit)
 
     subcommand = None
     if command == "model":
