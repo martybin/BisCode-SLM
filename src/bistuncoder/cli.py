@@ -1,7 +1,7 @@
 """Command line interface.
 
-Phase 1 implements `bistuncoder doctor`. Later commands parse and then stop
-with an explicit message so nothing expensive starts by accident.
+Later commands that are not built yet parse and then stop with an explicit
+message so nothing expensive starts by accident.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("chat", None): 10,
     ("compare", None): 11,
     ("serve", None): 12,
     ("export", None): 13,
@@ -113,6 +112,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     chat = sub.add_parser("chat", help="Chat with the base model or an adapter.")
     chat.add_argument("--adapter", default=None)
+    chat.add_argument("--base", action="store_true", help="Chat with the original model and no adapter.")
+    chat.add_argument("--prompt", action="append", default=None, help="Send this user message. Repeat for another turn.")
+    chat.add_argument("--system", default=None, help="Replace the configured system prompt for this session.")
+    chat.add_argument("--max-new-tokens", type=int, default=None)
+    chat.add_argument("--temperature", type=float, default=None)
+    chat.add_argument("--top-p", type=float, default=None)
+    chat.add_argument("--top-k", type=int, default=None)
+    chat.add_argument("--repetition-penalty", type=float, default=None)
+    chat.add_argument("--json", action="store_true", help="Print one JSON report instead of streaming text.")
 
     serve = sub.add_parser("serve", help="Serve a local OpenAI-compatible API.")
     serve.add_argument("--adapter", default=None)
@@ -415,6 +423,127 @@ def run_evaluate(base: bool, adapter: str | None, limit: int, json_output: bool)
     return 0
 
 
+def run_chat(args) -> int:
+    from bistuncoder.inference.chat import ChatError, ChatSession, load_inference_settings, run_prompts
+    from bistuncoder.models.loader import ModelLoadError
+
+    prompts = list(args.prompt or [])
+    interactive = sys.stdin.isatty() and not prompts and not args.json
+    if not prompts and not interactive:
+        print(
+            "Pass --prompt, or run chat in a terminal. Nothing was launched.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.base and args.adapter:
+        print("Pass either --base or --adapter, not both. Nothing was launched.", file=sys.stderr)
+        return 2
+    if not args.base and not args.adapter:
+        print("Pass --adapter or --base. Nothing was launched.", file=sys.stderr)
+        return 2
+    try:
+        settings = load_inference_settings(
+            find_project_root(),
+            {
+                "max_new_tokens": args.max_new_tokens,
+                "temperature": args.temperature,
+                "top_p": args.top_p,
+                "top_k": args.top_k,
+                "repetition_penalty": args.repetition_penalty,
+                "system_prompt": args.system,
+            },
+        )
+    except ChatError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    def on_token(piece: str) -> None:
+        if not args.json:
+            print(piece, end="", flush=True)
+
+    def before_turn(prompt: str) -> None:
+        if args.json:
+            return
+        print(f"You: {prompt}", file=sys.stderr)
+        print("BistunCoder: ", end="", flush=True)
+
+    try:
+        if prompts:
+            session = ChatSession(
+                find_project_root(),
+                adapter=args.adapter,
+                base=args.base,
+                settings=settings,
+            )
+            report = run_prompts(session, prompts, on_token=on_token, before_turn=before_turn)
+        else:
+            report = _interactive_chat(args, settings, on_token)
+    except (ChatError, ModelLoadError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if not report.get("base_weights_unchanged"):
+        print(
+            "The base model weight file changed during chat. That must not happen.",
+            file=sys.stderr,
+        )
+        return 1
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    elif report.get("turns"):
+        print()
+    if args.json:
+        return 0
+    turns = report["turns"]
+    last = turns[-1] if turns else {}
+    print(
+        f"tokens={last.get('new_tokens')} seconds={last.get('seconds')} "
+        f"peak_allocated_bytes={report.get('peak_allocated_bytes')} "
+        f"base_weights_unchanged={report.get('base_weights_unchanged')}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def _interactive_chat(args, settings: dict, on_token) -> dict:
+    from bistuncoder.inference.chat import ChatSession
+
+    session = ChatSession(
+        find_project_root(),
+        adapter=args.adapter,
+        base=args.base,
+        settings=settings,
+    )
+    print(
+        "Chat is ready. /exit leaves. /clear forgets the conversation. "
+        f"Context limit {session.context_limit} tokens.",
+        file=sys.stderr,
+    )
+    try:
+        while True:
+            try:
+                prompt = input("You: ")
+            except EOFError:
+                print(file=sys.stderr)
+                break
+            command = prompt.strip()
+            if command in {"/exit", "/quit"}:
+                break
+            if command == "/clear":
+                session.messages = [
+                    {"role": "system", "content": str(settings["system_prompt"])}
+                ]
+                print("Conversation cleared.", file=sys.stderr)
+                continue
+            if not command:
+                continue
+            print("BistunCoder: ", end="", flush=True)
+            session.ask(prompt, on_token=on_token)
+            print()
+        return session.report()
+    finally:
+        session.close()
+
+
 def run_train(profile: str | None, resume: str | None, max_steps: int | None) -> int:
     from bistuncoder.models.loader import ModelLoadError
     from bistuncoder.models.lora import LoraSetupError
@@ -473,6 +602,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_evaluate(args.base, args.adapter, args.limit, args.json)
     if command == "train":
         return run_train(args.profile, args.resume, args.max_steps)
+    if command == "chat":
+        return run_chat(args)
 
     subcommand = None
     if command == "model":

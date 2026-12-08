@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 7 is in place: QLoRA training runs with assistant-only loss. A smoke run finished. The starter epoch has not been started.
+Phase 10 is in place: `bistuncoder chat` generates replies from the original 4-bit model, with or without a saved LoRA adapter. The starter epoch has not been started.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Phase 7 is in place: QLoRA training runs with assistant-only loss. A smoke run f
 | 13 | Export | `bistuncoder export` |
 | 14 | Remaining tests and docs | — |
 
-Commands from later phases parse, then exit with a message. They do not download, train, or serve.
+`compare`, `serve`, and `export` parse, then exit with a message. They do not download, train, or serve.
 
 ## Environment that was verified
 
@@ -56,7 +56,7 @@ These packages were already installed together. doctor reads them and does not u
 
 `peft` 0.22.0 and `bitsandbytes` 0.50.2 were installed with a dry-run that showed they would not replace torch. After installation, `torch.__version__` was still `2.15.0+cu132` and CUDA stayed available.
 
-Unsloth 2026.12.3 requires `torch<2.15.0` and also caps Transformers and Datasets below the versions already installed. It was not installed. `trl` is not installed yet.
+Unsloth 2026.12.3 requires `torch<2.15.0` and also caps Transformers and Datasets below the versions already installed. It was not installed. `trl` 1.19.0 is installed and is used by the trainer.
 
 Do not run `pip install -r requirements.txt` on this machine. That can replace `torch 2.15.0+cu132`.
 
@@ -74,6 +74,7 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder benchmark --lora-profile default
 .venv/bin/bistuncoder evaluate --base --limit 5
 .venv/bin/bistuncoder train --profile smoke
+.venv/bin/bistuncoder chat --adapter adapters/smoke --prompt "Write a Python function named larger that returns the greater of two numbers."
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -108,7 +109,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 76 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 88 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -197,6 +198,42 @@ The loss fell during the run. That is not a coding-quality result. The starter p
 
 `bistuncoder train --resume latest --max-steps 22` continued that same run. The checkpoint was already at step 20, so the old cap would have made no further update. With the cap raised to 22, training resumed at step 20 and finished at step 22 in 19.8 seconds. The log still contains the step 5 loss of 0.223. The best checkpoint remains step 20 because the step 22 validation loss was 0.261, slightly above 0.261 at step 20. The base weight file was not modified.
 
+## Chat
+
+`bistuncoder chat` loads `Qwen/Qwen2.5-Coder-7B-Instruct` in 4-bit and applies the checkpoint chat template. `--adapter` attaches one saved LoRA adapter. `--base` leaves the adapter off. Sampling uses the values in `configs/inference.yaml`: temperature 0.2, top-p 0.95, top-k 50, and repetition penalty 1.05. The system prompt is “You are BistunCoder, an expert coding assistant.” Generation stops on the tokenizer end token `<|im_end|>` or at `--max-new-tokens`. Replies are decoded from the generated token ids.
+
+This command ran the smoke adapter for two turns, with a cap of 96 new tokens:
+
+```bash
+.venv/bin/python -m bistuncoder chat --adapter adapters/smoke \
+  --prompt "Write a Python function named larger that returns the greater of two numbers." \
+  --prompt "یه API ساده با FastAPI برام بنویس." \
+  --max-new-tokens 96 --json
+```
+
+Exit code 0. The adapter contributed 40,370,176 LoRA parameters. The context limit read from the model was 32,768 tokens. The second turn’s prompt was 161 tokens, against 39 tokens for the first turn, so the first answer stayed in the conversation. No earlier turn was dropped. Peak allocated VRAM was 5,910,944,768 bytes. `models/qwen-coder-7b/model.safetensors` was still timestamped 2026-12-07 14:56:17.
+
+| Turn | New tokens | Seconds | Tokens/second | Stream pieces | Stopped on end token |
+| --- | --- | --- | --- | --- | --- |
+| English `larger` | 96 | 2.79 | 34.45 | 71 | no, the cap was reached |
+| Persian FastAPI | 96 | 2.70 | 35.60 | 39 | no, the cap was reached |
+
+The English reply started with this function and was cut off at the cap:
+
+```python
+def larger(a, b):
+    # Compare two numbers and return the larger one
+    return a if a > b else b
+```
+
+The Persian reply started `با توجه به نیاز شما، یک API ساده با استفاده از FastAPI` and was also cut off at 96 tokens.
+
+`bistuncoder chat --base` with the same sampling settings and no adapter answered “Write a Python function that reverses a string.” in 64 tokens at 45.99 tokens/second. Peak allocated VRAM was 5,588,626,432 bytes. LoRA parameter count was 0.
+
+A separate base reply to “Reply with the single word pong and then stop.” was the text `Pong`. It used 3 tokens, including the end token, in 0.235 seconds, so `stopped_on_eos` was true. The same exchange in a terminal session, ended with `/exit`, also returned `Pong` and left the base weight file unchanged.
+
+These replies are the text the model generated in this session.
+
 ## Base-model evaluation
 
 `bistuncoder evaluate --base --limit 5` loaded `Qwen/Qwen2.5-Coder-7B-Instruct` with no adapter. Decoding was greedy, with 256 new tokens. Python tests ran in bubblewrap with no network, no host home directory, a 512 MiB address cap, a CPU cap, and a timeout. SQL, JavaScript, TypeScript, Go, and Laravel checks were static because those compilers are not installed. This is not a full HumanEval or MBPP score.
@@ -234,6 +271,7 @@ OpenCoder rejected 46,931 rows as longer than 1024 tokens and 1,788 as benchmark
 ## What is not tested yet
 
 - The Unsloth package, because installing it would replace PyTorch
-- Training, checkpoints, chat, the API, and export
+- The local API and export
 - Loading `Qwen/Qwen3.5-9B` weights
 - The standard and advanced data profiles. This run used the starter cap.
+- A full HumanEval or MBPP score. The base evaluation used the first five tasks.

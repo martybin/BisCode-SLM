@@ -37,6 +37,37 @@ def test_train_without_a_profile_does_not_launch(capsys):
     assert captured.out == ""
 
 
+def test_chat_without_a_choice_does_not_launch(capsys):
+    code = main(["chat", "--prompt", "hi"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "Nothing was launched." in captured.err
+    assert captured.out == ""
+
+
+def test_chat_without_a_prompt_or_terminal_does_not_load(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise AssertionError("model was loaded")
+
+    monkeypatch.setattr("bistuncoder.models.loader.load_pretrained_model", fail)
+    code = main(["chat", "--base"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "Nothing was launched." in captured.err
+
+
+def test_chat_refuses_a_missing_adapter_before_loading(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise AssertionError("model was loaded")
+
+    monkeypatch.setattr("bistuncoder.models.loader.load_pretrained_model", fail)
+    code = main(["chat", "--adapter", "adapters/missing", "--prompt", "hi"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "No adapter directory" in captured.err
+    assert captured.out == ""
+
+
 def test_starter_training_is_refused_at_the_measured_oom_length(capsys):
     code = main(["train", "--profile", "starter"])
     captured = capsys.readouterr()
