@@ -1,1 +1,1 @@
-"""Supervised QLoRA training. Implemented in phase 7."""
+"""Memory benchmarks and, later, supervised QLoRA training."""

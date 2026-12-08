@@ -46,6 +46,10 @@ sequence_length_candidates:
   - 2048
   - 4096
 
+memory_benchmark:
+  # A finished pass is recommended only when this much VRAM remains after the peak reservation.
+  headroom_mib: 512
+
 oom_policy:
   steps:
     - reduce_sequence_length

@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 4 is in place: LoRA adapters attach to the frozen 4-bit Qwen model. The training loop is not implemented yet.
+Phase 5 is in place: forward and backward VRAM use was measured at four sequence lengths. The training loop is not implemented yet.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -71,6 +71,7 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder model load --generate-tokens 16
 .venv/bin/bistuncoder model lora --profile default
 .venv/bin/bistuncoder model lora --profile attention_only
+.venv/bin/bistuncoder benchmark --lora-profile default
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -105,7 +106,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 57 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 61 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The memory sweep was run from the benchmark command.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -161,6 +162,21 @@ The stock PEFT helper would cast the embedding and output layer to fp32. That ne
 
 The two losses match because a fresh LoRA adapter is initialized so it does not change the base model. `use_cache` is off on this training setup. Default footprint after attachment: 5,604,781,568 bytes.
 
+## Memory sweep
+
+`bistuncoder benchmark --lora-profile default` ran a real forward and backward pass at batch size 1. No optimizer step was taken. The model id stayed `Qwen/Qwen2.5-Coder-7B-Instruct`. `configs/training.yaml` still says `max_seq_length: 1024`; the sweep did not edit it.
+
+Total VRAM is 8,082,096,128 bytes. A finished pass is recommended only when at least 536,870,912 bytes remain after the peak reservation.
+
+| Length | Default LoRA, peak allocated | Default LoRA, peak reserved | Result |
+| --- | --- | --- | --- |
+| 512 | 6,918,059,008 | 7,243,563,008 | finished, 838,533,120 bytes left |
+| 1024 | — | — | out of memory while allocating 594 MiB |
+| 2048 | — | — | out of memory while allocating 1.16 GiB |
+| 4096 | — | — | out of memory while allocating 296 MiB |
+
+The recommended length on this GPU is **512**. The attention-only profile also finished at 512, with peak reserved memory of 7,063,207,936 bytes, and it also ran out of memory at 1024, 2048, and 4096. The random-token loss at 512 was 13.377. That number is only a check that the backward pass completed.
+
 ## Prepared starter set
 
 `bistuncoder data download --profile starter` found the local snapshots and did not download anything. Dataset scripts were not executed.
@@ -182,7 +198,6 @@ OpenCoder rejected 46,931 rows as longer than 1024 tokens and 1,788 as benchmark
 ## What is not tested yet
 
 - The Unsloth package, because installing it would replace PyTorch
-- A forward/backward sweep across sequence lengths
 - Training, checkpoints, chat, the API, and export
 - Loading `Qwen/Qwen3.5-9B` weights
 - The standard and advanced data profiles. This run used the starter cap.

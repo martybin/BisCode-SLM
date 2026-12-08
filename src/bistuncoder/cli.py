@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("benchmark", None): 5,
     ("evaluate", None): 6,
     ("train", None): 7,
     ("chat", None): 10,
@@ -96,8 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     preview.add_argument("--split", default="train", choices=["train", "validation", "test"])
     preview.add_argument("--limit", type=int, default=3)
 
-    benchmark = sub.add_parser("benchmark", help="Benchmark VRAM across sequence lengths.")
-    benchmark.add_argument("--profile", default="smoke", choices=["smoke", "starter", "standard", "advanced"])
+    benchmark = sub.add_parser("benchmark", help="Measure VRAM for forward and backward passes.")
+    benchmark.add_argument("--lora-profile", default="default", choices=["default", "attention_only"])
+    benchmark.add_argument("--json", action="store_true")
 
     evaluate = sub.add_parser("evaluate", help="Evaluate the base model or an adapter.")
     evaluate.add_argument("--base", action="store_true")
@@ -351,6 +351,33 @@ def run_model_lora(profile: str, json_output: bool) -> int:
     return 0
 
 
+def run_benchmark(lora_profile: str, json_output: bool) -> int:
+    from bistuncoder.models.loader import ModelLoadError
+    from bistuncoder.models.lora import LoraSetupError
+    from bistuncoder.training.benchmark import BenchmarkError, run_memory_benchmark
+
+    def progress(message: str) -> None:
+        print(message, file=sys.stderr)
+
+    try:
+        report = run_memory_benchmark(
+            find_project_root(),
+            lora_profile,
+            progress=progress,
+        )
+    except (BenchmarkError, ModelLoadError, LoraSetupError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    text = json.dumps(report, indent=2)
+    if json_output:
+        print(text)
+    else:
+        print(text)
+    if report["recommendation"]["model_changed"]:
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -371,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_data_validate(args.profile, json_output=args.json)
     if command == "data" and args.data_command == "preview":
         return run_data_preview(args.profile, args.split, args.limit)
+    if command == "benchmark":
+        return run_benchmark(args.lora_profile, json_output=args.json)
 
     subcommand = None
     if command == "model":
