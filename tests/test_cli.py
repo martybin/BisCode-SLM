@@ -64,6 +64,39 @@ def test_compare_without_a_saved_adapter_report_does_not_evaluate(capsys):
     assert captured.out == ""
 
 
+def test_serve_without_a_choice_does_not_launch(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise AssertionError("model was loaded")
+
+    monkeypatch.setattr("bistuncoder.models.loader.load_pretrained_model", fail)
+    code = main(["serve"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "Nothing was launched." in captured.err
+
+
+def test_serve_refuses_a_public_bind_before_loading(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise AssertionError("model was loaded")
+
+    monkeypatch.setattr("bistuncoder.models.loader.load_pretrained_model", fail)
+    code = main(["serve", "--base", "--host", "0.0.0.0"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "no authentication" in captured.err
+
+
+def test_serve_refuses_a_missing_adapter_before_loading(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise AssertionError("model was loaded")
+
+    monkeypatch.setattr("bistuncoder.models.loader.load_pretrained_model", fail)
+    code = main(["serve", "--adapter", "adapters/missing"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "No adapter directory" in captured.err
+
+
 def test_chat_without_a_choice_does_not_launch(capsys):
     code = main(["chat", "--prompt", "hi"])
     captured = capsys.readouterr()

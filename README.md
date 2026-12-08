@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 11 is in place: the smoke adapter was scored on the same tasks as the original model. The starter epoch has not been started.
+Phase 12 is in place: a local API serves the smoke adapter on `127.0.0.1:8000`. The starter epoch has not been started.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Phase 11 is in place: the smoke adapter was scored on the same tasks as the orig
 | 13 | Export | `bistuncoder export` |
 | 14 | Remaining tests and docs | — |
 
-`serve` and `export` parse, then exit with a message. They do not download, train, or serve.
+`export` parses, then exits with a message. It does not download, train, or write weight files.
 
 ## Environment that was verified
 
@@ -77,6 +77,7 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder chat --adapter adapters/smoke --prompt "Write a Python function named larger that returns the greater of two numbers."
 .venv/bin/bistuncoder evaluate --adapter adapters/smoke --limit 5
 .venv/bin/bistuncoder compare --adapter adapters/smoke
+.venv/bin/bistuncoder serve --adapter adapters/smoke
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -111,7 +112,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 93 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 103 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -273,6 +274,38 @@ The same tasks were later run with the smoke adapter. The comparison is in the n
 
 `mbpp/14` failed in both runs. The model defined `find_volume` and the test calls `find_Volume`. This is still the first five HumanEval and MBPP tasks, not a full-benchmark score.
 
+## Local API
+
+`bistuncoder serve --adapter adapters/smoke` loads the 4-bit model and the smoke adapter once, then listens on `127.0.0.1:8000`. `0.0.0.0` is refused because the server has no authentication. `--base` serves the original model with no adapter. Requests run one at a time on the GPU. `/health` still answers while a generation is in progress.
+
+The OpenAI-compatible routes are `GET /health`, `GET /v1/models`, `POST /v1/chat/completions`, and `POST /v1/completions`. The model field accepts `bistuncoder` or `Qwen/Qwen2.5-Coder-7B-Instruct`. A chat completion uses the checkpoint chat template. A text completion is sent as one user turn through that same template. `stream: true` returns server-sent events. The `Authorization` header is ignored. Sampling falls back to `configs/inference.yaml` when the request omits it.
+
+This process served the smoke adapter and answered three requests after one weight load. The base weight file was still timestamped 2026-12-07 14:56:17.
+
+| Request | Result |
+| --- | --- |
+| `POST /v1/chat/completions`, temperature 0, 48 token cap, “Write a Python function named add…” | `def add(x, y): return x + y`, 17 tokens, stop, HTTP 200 in 0.617 seconds |
+| `POST /v1/chat/completions` with `stream: true`, “Reply with the single word pong and then stop.” | `Pong`, 3 tokens, stop, 3 SSE events, HTTP 200 in 0.151 seconds |
+| `POST /v1/completions`, temperature 0, SQL prompt | `SELECT name FROM accounts WHERE active = 1;`, 15 tokens, stop, HTTP 200 in 0.438 seconds |
+
+An empty `messages` list returned HTTP 400. An unknown model name returned HTTP 404. `GET /health` returned HTTP 200 while the first completion was still running.
+
+Point a local client at `http://127.0.0.1:8000/v1` with model `bistuncoder`. Continue and other OpenAI-compatible extensions can use any API key string; this server does not check it.
+
+```json
+{
+  "models": [
+    {
+      "title": "BistunCoder",
+      "provider": "openai",
+      "model": "bistuncoder",
+      "apiBase": "http://127.0.0.1:8000/v1",
+      "apiKey": "local"
+    }
+  ]
+}
+```
+
 ## Prepared starter set
 
 `bistuncoder data download --profile starter` found the local snapshots and did not download anything. Dataset scripts were not executed.
@@ -294,7 +327,7 @@ OpenCoder rejected 46,931 rows as longer than 1024 tokens and 1,788 as benchmark
 ## What is not tested yet
 
 - The Unsloth package, because installing it would replace PyTorch
-- The local API and export
+- Export to a merged model or GGUF
 - Loading `Qwen/Qwen3.5-9B` weights
 - The standard and advanced data profiles. This run used the starter cap.
 - A full HumanEval or MBPP score. The base evaluation used the first five tasks.

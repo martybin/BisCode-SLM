@@ -43,6 +43,39 @@ def load_inference_settings(project_root: Path, overrides: dict | None = None) -
     return settings
 
 
+def prepare_messages(messages: list[dict], system_prompt: str) -> list[dict]:
+    """Keep a client-supplied system message. Otherwise use the configured prompt."""
+    prepared = [
+        {"role": message.get("role"), "content": message.get("content")}
+        for message in messages
+    ]
+    if not prepared or prepared[0].get("role") != "system":
+        prepared.insert(0, {"role": "system", "content": system_prompt})
+    return prepared
+
+
+def settings_for_request(
+    base: dict,
+    *,
+    max_new_tokens: int | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    top_k: int | None = None,
+) -> dict:
+    """Copy the session settings and apply one request's sampling overrides."""
+    settings = dict(base)
+    if max_new_tokens is not None:
+        settings["max_new_tokens"] = int(max_new_tokens)
+    if temperature is not None:
+        settings["temperature"] = float(temperature)
+    if top_p is not None:
+        settings["top_p"] = float(top_p)
+    if top_k is not None:
+        settings["top_k"] = int(top_k)
+    _validate_settings(settings)
+    return settings
+
+
 def _validate_settings(settings: dict) -> None:
     if settings["max_new_tokens"] < 1:
         raise ChatError("max_new_tokens must be at least 1.")
@@ -335,6 +368,19 @@ class ChatSession:
         self.turns: list[dict] = []
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
+
+    def complete(self, messages: list[dict], settings: dict | None = None, on_token=None) -> dict:
+        """Generate one reply for this message list. The chat history is left unchanged."""
+        active = self.settings if settings is None else settings
+        prepared = prepare_messages(messages, str(active["system_prompt"]))
+        if prepared[-1].get("role") != "user":
+            raise ChatError("The conversation must end with a user message.")
+        budget = self.context_limit - int(active["max_new_tokens"])
+        fitted, dropped = fit_messages(self.tokenizer, prepared, budget)
+        prompt = render_prompt(self.tokenizer, fitted)
+        reply = generate_reply(self.model, self.tokenizer, prompt, active, on_token=on_token)
+        reply["dropped_messages"] = dropped
+        return reply
 
     def ask(self, user_text: str, on_token=None) -> dict:
         text = user_text.strip()

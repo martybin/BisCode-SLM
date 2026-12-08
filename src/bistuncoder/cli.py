@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("serve", None): 12,
     ("export", None): 13,
 }
 
@@ -123,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="Serve a local OpenAI-compatible API.")
     serve.add_argument("--adapter", default=None)
+    serve.add_argument("--base", action="store_true", help="Serve the original model and no adapter.")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
 
@@ -589,6 +589,53 @@ def run_train(profile: str | None, resume: str | None, max_steps: int | None) ->
     return 0
 
 
+def run_serve(adapter: str | None, base: bool, host: str, port: int) -> int:
+    from bistuncoder.api.server import ServeError, assert_local_bind, create_app, load_bind_settings
+    from bistuncoder.inference.chat import ChatError, ChatSession, load_inference_settings
+    from bistuncoder.models.loader import ModelLoadError
+
+    root = find_project_root()
+    try:
+        bind = load_bind_settings(root)
+        assert_local_bind(host, bind["allow_public_bind"])
+    except ServeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if port < 1 or port > 65535:
+        print(f"Port {port} is outside 1-65535. Nothing was launched.", file=sys.stderr)
+        return 2
+    if adapter and base:
+        print("Pass either --base or --adapter, not both. Nothing was launched.", file=sys.stderr)
+        return 2
+    if not adapter and not base:
+        print("Pass --adapter or --base. Nothing was launched.", file=sys.stderr)
+        return 2
+    try:
+        settings = load_inference_settings(root)
+        session = ChatSession(root, adapter=adapter, base=base, settings=settings)
+    except (ChatError, ModelLoadError, ServeError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    adapter_label = "original model" if session.adapter_dir is None else str(session.adapter_dir)
+    print(
+        f"BistunCoder API at http://{host}:{port}\n"
+        f"Model: {session.model_id}\n"
+        f"Adapter: {adapter_label}\n"
+        f"OpenAI base URL: http://{host}:{port}/v1",
+        file=sys.stderr,
+    )
+    try:
+        import uvicorn
+
+        uvicorn.run(create_app(session), host=host, port=port, log_level="info")
+    except OSError as exc:
+        print(f"Could not bind {host}:{port}: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        session.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -619,6 +666,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_train(args.profile, args.resume, args.max_steps)
     if command == "chat":
         return run_chat(args)
+    if command == "serve":
+        return run_serve(args.adapter, args.base, args.host, args.port)
 
     subcommand = None
     if command == "model":
