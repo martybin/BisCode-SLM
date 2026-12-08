@@ -1,1 +1,1 @@
-"""Original-model evaluation and, later, adapter comparison."""
+"""Greedy evaluation of the base model and a saved LoRA adapter."""

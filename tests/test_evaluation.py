@@ -102,6 +102,33 @@ def test_a_correct_python_completion_passes_in_the_sandbox():
     assert "assert add(1, 2) == 3" in program
 
 
+def _sample(task_id: str, suite: str, passed):
+    return {"id": task_id, "suite": suite, "passed": passed}
+
+
+def _report(passed_by_suite: dict, *, limit: int = 5, adapter: str | None = None) -> dict:
+    suites = {}
+    for name, rows in passed_by_suite.items():
+        samples = [_sample(task_id, name, value) for task_id, value in rows]
+        scored = [sample["passed"] for sample in samples if isinstance(sample["passed"], bool)]
+        suites[name] = {
+            "n": len(samples),
+            "passed": sum(1 for value in scored if value),
+            "samples": samples,
+            "repetition_rate": 0.0,
+        }
+    return {
+        "model_id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+        "adapter": adapter,
+        "limit": limit,
+        "max_new_tokens": 256,
+        "english_custom_pass_rate": 1.0,
+        "persian_custom_pass_rate": 1.0,
+        "tokens_per_second": 20.0,
+        "suites": suites,
+    }
+
+
 def test_static_sql_score_and_single_report_comparison():
     task = {
         "id": "sql/active_accounts",
@@ -120,3 +147,76 @@ def test_static_sql_score_and_single_report_comparison():
     comparison = compare_reports({"model_id": "Qwen/Qwen2.5-Coder-7B-Instruct"}, None)
     assert comparison["compared"] is False
     assert comparison["improved"] is None
+
+
+def test_comparison_counts_only_shared_scored_tasks():
+    rows = {
+        "humaneval": [("HumanEval/0", True), ("HumanEval/1", False)],
+        "mbpp": [("mbpp/11", True)],
+        "custom": [("persian_coding/max_value", True)],
+        "held_out": [("held_out/a", True), ("held_out/b", None)],
+    }
+    base = _report(rows)
+    gained = _report(
+        {
+            **rows,
+            "humaneval": [("HumanEval/0", True), ("HumanEval/1", True)],
+            "held_out": [("held_out/a", False), ("held_out/b", None)],
+        },
+        adapter="adapters/smoke",
+    )
+    comparison = compare_reports(base, gained)
+    assert comparison["compared"] is True
+    assert comparison["improved"] is True
+    assert comparison["regressed"] is False
+    assert comparison["base_passed"] == 3
+    assert comparison["adapted_passed"] == 4
+    assert comparison["gained"] == ["HumanEval/1"]
+    assert comparison["suites"]["held_out"]["lost"] == ["held_out/a"]
+
+    lost = _report(
+        {**rows, "mbpp": [("mbpp/11", False)]},
+        adapter="adapters/smoke",
+    )
+    regression = compare_reports(base, lost)
+    assert regression["improved"] is False
+    assert regression["regressed"] is True
+    assert regression["lost"] == ["mbpp/11"]
+
+    mixed = _report(
+        {
+            **rows,
+            "humaneval": [("HumanEval/0", True), ("HumanEval/1", True)],
+            "mbpp": [("mbpp/11", False)],
+        },
+        adapter="adapters/smoke",
+    )
+    both = compare_reports(base, mixed)
+    assert both["compared"] is True
+    assert both["improved"] is False
+    assert both["regressed"] is False
+    assert both["gained"] == ["HumanEval/1"]
+    assert both["lost"] == ["mbpp/11"]
+
+
+def test_comparison_refuses_a_different_limit_or_task_list():
+    rows = {
+        "humaneval": [("HumanEval/0", True)],
+        "mbpp": [("mbpp/11", True)],
+        "custom": [("persian_coding/max_value", True)],
+        "held_out": [("held_out/a", None)],
+    }
+    base = _report(rows, limit=5)
+    other_limit = _report(rows, limit=10, adapter="adapters/smoke")
+    refused = compare_reports(base, other_limit)
+    assert refused["compared"] is False
+    assert refused["improved"] is None
+    assert "limits differ" in refused["reason"]
+
+    other_tasks = _report(
+        {**rows, "humaneval": [("HumanEval/9", True)]},
+        adapter="adapters/smoke",
+    )
+    refused_tasks = compare_reports(base, other_tasks)
+    assert refused_tasks["compared"] is False
+    assert "task ids differ" in refused_tasks["reason"]

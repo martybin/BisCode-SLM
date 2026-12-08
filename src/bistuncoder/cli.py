@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("compare", None): 11,
     ("serve", None): 12,
     ("export", None): 13,
 }
@@ -388,39 +387,53 @@ def run_benchmark(lora_profile: str, json_output: bool) -> int:
 
 
 def run_evaluate(base: bool, adapter: str | None, limit: int, json_output: bool) -> int:
-    if adapter:
+    if adapter and base:
+        print("Pass either --base or --adapter, not both. Nothing was launched.", file=sys.stderr)
+        return 2
+    if not adapter and not base:
         print(
-            "bistuncoder evaluate --adapter is not implemented yet "
-            "(phase 11: benchmark comparison). Nothing was launched.",
+            "Pass --base or --adapter. Nothing was launched.",
             file=sys.stderr,
         )
         return 2
-    if not base:
-        print(
-            "Pass --base to evaluate the original pretrained model. "
-            "No adapter was loaded.",
-            file=sys.stderr,
-        )
-        return 2
-    from bistuncoder.evaluation.runner import EvaluationError, evaluate_original_model
+    from bistuncoder.evaluation.runner import EvaluationError, evaluate_model
     from bistuncoder.models.loader import ModelLoadError
 
     def progress(message: str) -> None:
         print(message, file=sys.stderr)
 
     try:
-        report = evaluate_original_model(
+        report = evaluate_model(
             find_project_root(),
+            adapter=adapter,
             limit=limit,
             progress=progress,
         )
     except (EvaluationError, ModelLoadError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    for name, suite in report["suites"].items():
+        progress(f"{name}: {suite['passed']}/{suite['n']}")
+    comparison = report.get("comparison") or {}
+    if comparison.get("reason"):
+        progress(comparison["reason"])
     print(json.dumps(report, indent=2, ensure_ascii=False))
     if json_output:
         return 0
     return 0
+
+
+def run_compare(adapter: str) -> int:
+    from bistuncoder.evaluation.comparison import load_and_compare
+    from bistuncoder.evaluation.runner import EvaluationError
+
+    try:
+        report = load_and_compare(find_project_root(), adapter)
+    except EvaluationError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0 if report.get("compared") else 1
 
 
 def run_chat(args) -> int:
@@ -600,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_benchmark(args.lora_profile, json_output=args.json)
     if command == "evaluate":
         return run_evaluate(args.base, args.adapter, args.limit, args.json)
+    if command == "compare":
+        return run_compare(args.adapter)
     if command == "train":
         return run_train(args.profile, args.resume, args.max_steps)
     if command == "chat":

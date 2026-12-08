@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 10 is in place: `bistuncoder chat` generates replies from the original 4-bit model, with or without a saved LoRA adapter. The starter epoch has not been started.
+Phase 11 is in place: the smoke adapter was scored on the same tasks as the original model. The starter epoch has not been started.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Phase 10 is in place: `bistuncoder chat` generates replies from the original 4-b
 | 13 | Export | `bistuncoder export` |
 | 14 | Remaining tests and docs | — |
 
-`compare`, `serve`, and `export` parse, then exit with a message. They do not download, train, or serve.
+`serve` and `export` parse, then exit with a message. They do not download, train, or serve.
 
 ## Environment that was verified
 
@@ -75,6 +75,8 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder evaluate --base --limit 5
 .venv/bin/bistuncoder train --profile smoke
 .venv/bin/bistuncoder chat --adapter adapters/smoke --prompt "Write a Python function named larger that returns the greater of two numbers."
+.venv/bin/bistuncoder evaluate --adapter adapters/smoke --limit 5
+.venv/bin/bistuncoder compare --adapter adapters/smoke
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -109,7 +111,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 88 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 93 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -248,7 +250,28 @@ These replies are the text the model generated in this session.
 | Speed | 26.62 tokens/second, 4,371 new tokens in 164.2 seconds |
 | Peak allocated VRAM | 5,783,183,360 bytes |
 
-No second report exists, so this run does not claim an improvement or a regression from fine-tuning.
+The same tasks were later run with the smoke adapter. The comparison is in the next section.
+
+## Base versus smoke adapter
+
+`bistuncoder evaluate --adapter adapters/smoke --limit 5` loaded the same 4-bit model, attached `adapters/smoke`, and repeated the base run. Decoding stayed greedy, with 256 new tokens. Python tests used the same bubblewrap sandbox. The adapter added 40,370,176 LoRA parameters. The base weight file was still timestamped 2026-12-07 14:56:17.
+
+`bistuncoder compare --adapter adapters/smoke` read `outputs/evaluation/base.json` and `outputs/evaluation/smoke.json`. Scored passes stayed at **18/19**. No scored task changed, so `improved` is false and `regressed` is false. Training loss is not part of that decision.
+
+| Set | Base | Smoke adapter |
+| --- | --- | --- |
+| HumanEval/0 through HumanEval/4 | 5/5 | 5/5 |
+| MBPP ids 11, 12, 14, 16, 17 | 4/5 | 4/5 |
+| Custom tasks, all 9 | 9/9 | 9/9 |
+| Persian `max_value` | passed | passed |
+| Held-out, 5 spread samples | 2 Python answers had valid syntax | 2 Python answers had valid syntax |
+| Repetition | 0 | 0 |
+| New tokens | 4,371 | 2,887 |
+| Generation time | 164.2 seconds | 78.7 seconds |
+| Speed | 26.62 tokens/second | 36.68 tokens/second |
+| Peak allocated VRAM | 5,783,183,360 bytes | 5,946,277,888 bytes |
+
+`mbpp/14` failed in both runs. The model defined `find_volume` and the test calls `find_Volume`. This is still the first five HumanEval and MBPP tasks, not a full-benchmark score.
 
 ## Prepared starter set
 
