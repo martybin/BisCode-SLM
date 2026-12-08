@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 3 is in place: the local Magicoder, OpenCoder, and CommitPackFT snapshots can be cleaned into a supervised chat set. LoRA training is not implemented yet.
+Phase 4 is in place: LoRA adapters attach to the frozen 4-bit Qwen model. The training loop is not implemented yet.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -69,6 +69,8 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder doctor
 .venv/bin/bistuncoder model download
 .venv/bin/bistuncoder model load --generate-tokens 16
+.venv/bin/bistuncoder model lora --profile default
+.venv/bin/bistuncoder model lora --profile attention_only
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -103,7 +105,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 51 passed and skips the weight-load test unless `BISTUNCODER_GPU_TESTS=1`. That load test passed in phase 2.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 57 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -146,6 +148,19 @@ def reverse_string(s):
 
 The 1.5B and 3B checkpoints were not downloaded. Qwen3.5-9B weights were not downloaded. Its `config.json` was fetched only to record the architecture.
 
+## LoRA on the 4-bit model
+
+`bistuncoder model lora --profile default` checks the seven target modules against `Qwen2ForCausalLM`, freezes the pretrained weights, and adds one LoRA adapter. A second call is refused.
+
+The stock PEFT helper would cast the embedding and output layer to fp32. That needs 2,180,656,128 extra bytes. After the 4-bit load, 2,194,276,352 bytes were free, and an earlier attempt to allocate the cast failed with a 2.03 GiB out-of-memory error. The base weights stay in the dtype they were loaded in. New LoRA weights are float32 and are not quantized.
+
+| Profile | Rank | Matched modules | Trainable parameters | Percent of 7,615,616,512 | Backward |
+| --- | --- | --- | --- | --- | --- |
+| default | 16 | 196 | 40,370,176 | 0.530% | loss 3.979, 392 adapter tensors with gradients, 0 base tensors |
+| attention_only | 8 | 112 | 5,046,272 | 0.066% | same loss, 224 adapter tensors with gradients, 0 base tensors |
+
+The two losses match because a fresh LoRA adapter is initialized so it does not change the base model. `use_cache` is off on this training setup. Default footprint after attachment: 5,604,781,568 bytes.
+
 ## Prepared starter set
 
 `bistuncoder data download --profile starter` found the local snapshots and did not download anything. Dataset scripts were not executed.
@@ -167,7 +182,6 @@ OpenCoder rejected 46,931 rows as longer than 1024 tokens and 1,788 as benchmark
 ## What is not tested yet
 
 - The Unsloth package, because installing it would replace PyTorch
-- LoRA adapters on the loaded model
 - A forward/backward sweep across sequence lengths
 - Training, checkpoints, chat, the API, and export
 - Loading `Qwen/Qwen3.5-9B` weights

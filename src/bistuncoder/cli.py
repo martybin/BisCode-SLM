@@ -72,6 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     load_model.add_argument("--json", action="store_true")
     load_model.add_argument("--generate-tokens", type=int, default=16)
+    lora_model = model_sub.add_parser(
+        "lora",
+        help="Attach one LoRA profile and report trainable parameters.",
+    )
+    lora_model.add_argument("--profile", default="default", choices=["default", "attention_only"])
+    lora_model.add_argument("--json", action="store_true")
 
     data = sub.add_parser("data", help="Dataset commands.")
     data_sub = data.add_subparsers(dest="data_command", required=True)
@@ -329,6 +335,22 @@ def run_data_preview(profile: str, split: str, limit: int) -> int:
     return 0
 
 
+def run_model_lora(profile: str, json_output: bool) -> int:
+    from bistuncoder.models.loader import ModelLoadError
+    from bistuncoder.models.lora import LoraSetupError, prepare_lora
+    from bistuncoder.models.registry import ModelConfigError
+
+    try:
+        report = prepare_lora(find_project_root(), profile)
+    except (LoraSetupError, ModelLoadError, ModelConfigError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
+    if not report.get("frozen_pretrained") or report.get("trainable_parameters", 0) <= 0:
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -339,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_model_download(json_output=args.json)
     if command == "model" and args.model_command == "load":
         return run_model_load(json_output=args.json, generate_tokens=args.generate_tokens)
+    if command == "model" and args.model_command == "lora":
+        return run_model_lora(args.profile, json_output=args.json)
     if command == "data" and args.data_command == "download":
         return run_data_download(json_output=args.json)
     if command == "data" and args.data_command == "prepare":
