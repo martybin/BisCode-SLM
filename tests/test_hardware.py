@@ -244,5 +244,5 @@ def test_collect_live_report_matches_repository_config():
     assert names["peft"]["status"] == "matches_tested"
     assert names["bitsandbytes"]["status"] == "matches_tested"
     assert names["unsloth"]["status"] == "missing"
-    assert names["trl"]["status"] == "missing"
+    assert names["trl"]["status"] == "matches_tested"
     assert report.strict_failures == []

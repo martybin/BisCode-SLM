@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 6 is in place: the original 4-bit model was evaluated before any fine-tuning. The training loop is not implemented yet.
+Phase 7 is in place: QLoRA training runs with assistant-only loss. A smoke run finished. The starter epoch has not been started.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -73,6 +73,7 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder model lora --profile attention_only
 .venv/bin/bistuncoder benchmark --lora-profile default
 .venv/bin/bistuncoder evaluate --base --limit 5
+.venv/bin/bistuncoder train --profile smoke
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -107,7 +108,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 68 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The memory sweep and the base-model evaluation were run from their commands.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 74 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -177,6 +178,22 @@ Total VRAM is 8,082,096,128 bytes. A finished pass is recommended only when at l
 | 4096 | — | — | out of memory while allocating 296 MiB |
 
 The recommended length on this GPU is **512**. The attention-only profile also finished at 512, with peak reserved memory of 7,063,207,936 bytes, and it also ran out of memory at 1024, 2048, and 4096. The random-token loss at 512 was 13.377. That number is only a check that the backward pass completed.
+
+## Smoke training
+
+`bistuncoder train --profile smoke` trained the default LoRA adapter on the original 4-bit model. Sequence length was 512, batch size 1, gradient accumulation 16, bf16 on, fp16 off, and assistant-only loss. Unsloth was not used. The base file `models/qwen-coder-7b/model.safetensors` was not modified. The adapter is in `adapters/smoke`.
+
+The run used 100 samples that fit in 512 tokens and skipped 77 longer ones. `max_steps` is 20, which is more than one pass over those 100 samples, so the trainer continued to epoch 2.96.
+
+| Metric | Measured |
+| --- | --- |
+| Optimizer updates | 20 |
+| Training time | 316.7 seconds |
+| Training loss | 0.185 |
+| Validation loss | 0.261 |
+| Samples per second | 1.011 |
+
+The loss fell during the run. That is not a coding-quality result. The starter profile is still set to 1,024 tokens, and that length ran out of memory on this GPU, so a starter run is refused until that length is edited to 512.
 
 ## Base-model evaluation
 

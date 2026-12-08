@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("train", None): 7,
     ("chat", None): 10,
     ("compare", None): 11,
     ("serve", None): 12,
@@ -415,6 +414,26 @@ def run_evaluate(base: bool, adapter: str | None, limit: int, json_output: bool)
     return 0
 
 
+def run_train(profile: str | None, resume: str | None) -> int:
+    if not profile:
+        print(
+            "Pass --profile smoke, starter, standard, or advanced. Nothing was launched.",
+            file=sys.stderr,
+        )
+        return 2
+    from bistuncoder.models.loader import ModelLoadError
+    from bistuncoder.models.lora import LoraSetupError
+    from bistuncoder.training.trainer import TrainingRefused, train
+
+    try:
+        summary = train(find_project_root(), profile, resume=resume)
+    except (TrainingRefused, ModelLoadError, LoraSetupError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -439,6 +458,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_benchmark(args.lora_profile, json_output=args.json)
     if command == "evaluate":
         return run_evaluate(args.base, args.adapter, args.limit, args.json)
+    if command == "train":
+        return run_train(args.profile, args.resume)
 
     subcommand = None
     if command == "model":

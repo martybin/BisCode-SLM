@@ -53,7 +53,7 @@ TRACKED_PACKAGES: tuple[PackageSpec, ...] = (
     PackageSpec("pytest", "9.2.0", "optional"),
     PackageSpec("peft", "0.22.0", "training"),
     PackageSpec("bitsandbytes", "0.50.2", "training"),
-    PackageSpec("trl", None, "training"),
+    PackageSpec("trl", "1.19.0", "training"),
     PackageSpec("unsloth", None, "training"),
     PackageSpec("torchvision", None, "protected"),
     PackageSpec("torchaudio", None, "protected"),

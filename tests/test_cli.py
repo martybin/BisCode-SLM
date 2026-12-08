@@ -29,13 +29,20 @@ def test_doctor_strict_passes_on_this_machine():
     assert main(["doctor", "--json", "--strict"]) == 0
 
 
-def test_train_parses_and_does_not_launch(capsys):
-    code = main(["train", "--profile", "smoke"])
+def test_train_without_a_profile_does_not_launch(capsys):
+    code = main(["train"])
     captured = capsys.readouterr()
     assert code == 2
-    assert "not implemented yet" in captured.err
-    assert "phase 7" in captured.err
     assert "Nothing was launched." in captured.err
+    assert captured.out == ""
+
+
+def test_starter_training_is_refused_at_the_measured_oom_length(capsys):
+    code = main(["train", "--profile", "starter"])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "1024" in captured.err
+    assert "not changed" in captured.err
     assert captured.out == ""
 
 
