@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 5 is in place: forward and backward VRAM use was measured at four sequence lengths. The training loop is not implemented yet.
+Phase 6 is in place: the original 4-bit model was evaluated before any fine-tuning. The training loop is not implemented yet.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -72,6 +72,7 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder model lora --profile default
 .venv/bin/bistuncoder model lora --profile attention_only
 .venv/bin/bistuncoder benchmark --lora-profile default
+.venv/bin/bistuncoder evaluate --base --limit 5
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -106,7 +107,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 61 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The memory sweep was run from the benchmark command.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 68 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The memory sweep and the base-model evaluation were run from their commands.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -176,6 +177,22 @@ Total VRAM is 8,082,096,128 bytes. A finished pass is recommended only when at l
 | 4096 | — | — | out of memory while allocating 296 MiB |
 
 The recommended length on this GPU is **512**. The attention-only profile also finished at 512, with peak reserved memory of 7,063,207,936 bytes, and it also ran out of memory at 1024, 2048, and 4096. The random-token loss at 512 was 13.377. That number is only a check that the backward pass completed.
+
+## Base-model evaluation
+
+`bistuncoder evaluate --base --limit 5` loaded `Qwen/Qwen2.5-Coder-7B-Instruct` with no adapter. Decoding was greedy, with 256 new tokens. Python tests ran in bubblewrap with no network, no host home directory, a 512 MiB address cap, a CPU cap, and a timeout. SQL, JavaScript, TypeScript, Go, and Laravel checks were static because those compilers are not installed. This is not a full HumanEval or MBPP score.
+
+| Set | Measured result |
+| --- | --- |
+| HumanEval/0 through HumanEval/4 | 5/5 tests passed in the sandbox |
+| MBPP sanitized ids 11, 12, 14, 16, 17 | 4/5 tests passed. `mbpp/14` called `find_volume` while the test expects `find_Volume` |
+| Custom tasks, all 9 | 9/9 passed, including the Persian `max_value` task executed in the sandbox |
+| Held-out test split, 5 spread samples | 2 Python answers had valid syntax. The other 3 were not Python, so they were not given a syntax pass or fail |
+| Repetition | 0 on every set |
+| Speed | 26.62 tokens/second, 4,371 new tokens in 164.2 seconds |
+| Peak allocated VRAM | 5,783,183,360 bytes |
+
+No second report exists, so this run does not claim an improvement or a regression from fine-tuning.
 
 ## Prepared starter set
 

@@ -20,7 +20,6 @@ from bistuncoder.utils.hardware import (
 
 # command, subcommand -> phase that implements it
 UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("evaluate", None): 6,
     ("train", None): 7,
     ("chat", None): 10,
     ("compare", None): 11,
@@ -99,9 +98,11 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--lora-profile", default="default", choices=["default", "attention_only"])
     benchmark.add_argument("--json", action="store_true")
 
-    evaluate = sub.add_parser("evaluate", help="Evaluate the base model or an adapter.")
+    evaluate = sub.add_parser("evaluate", help="Evaluate the original model or, later, an adapter.")
     evaluate.add_argument("--base", action="store_true")
     evaluate.add_argument("--adapter", default=None)
+    evaluate.add_argument("--limit", type=int, default=5)
+    evaluate.add_argument("--json", action="store_true")
 
     train = sub.add_parser("train", help="Run QLoRA supervised fine-tuning.")
     train.add_argument("--profile", default=None, choices=["smoke", "starter", "standard", "advanced"])
@@ -378,6 +379,42 @@ def run_benchmark(lora_profile: str, json_output: bool) -> int:
     return 0
 
 
+def run_evaluate(base: bool, adapter: str | None, limit: int, json_output: bool) -> int:
+    if adapter:
+        print(
+            "bistuncoder evaluate --adapter is not implemented yet "
+            "(phase 11: benchmark comparison). Nothing was launched.",
+            file=sys.stderr,
+        )
+        return 2
+    if not base:
+        print(
+            "Pass --base to evaluate the original pretrained model. "
+            "No adapter was loaded.",
+            file=sys.stderr,
+        )
+        return 2
+    from bistuncoder.evaluation.runner import EvaluationError, evaluate_original_model
+    from bistuncoder.models.loader import ModelLoadError
+
+    def progress(message: str) -> None:
+        print(message, file=sys.stderr)
+
+    try:
+        report = evaluate_original_model(
+            find_project_root(),
+            limit=limit,
+            progress=progress,
+        )
+    except (EvaluationError, ModelLoadError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    if json_output:
+        return 0
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -400,6 +437,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_data_preview(args.profile, args.split, args.limit)
     if command == "benchmark":
         return run_benchmark(args.lora_profile, json_output=args.json)
+    if command == "evaluate":
+        return run_evaluate(args.base, args.adapter, args.limit, args.json)
 
     subcommand = None
     if command == "model":

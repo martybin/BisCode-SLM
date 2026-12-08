@@ -1,1 +1,1 @@
-"""Base and adapter evaluation. Implemented in phases 6 and 11."""
+"""Original-model evaluation and, later, adapter comparison."""
