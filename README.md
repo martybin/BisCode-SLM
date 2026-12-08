@@ -108,7 +108,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 74 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 76 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -194,6 +194,8 @@ The run used 100 samples that fit in 512 tokens and skipped 77 longer ones. `max
 | Samples per second | 1.011 |
 
 The loss fell during the run. That is not a coding-quality result. The starter profile is still set to 1,024 tokens, and that length ran out of memory on this GPU, so a starter run is refused until that length is edited to 512.
+
+`bistuncoder train --resume latest --max-steps 22` continued that same run. The checkpoint was already at step 20, so the old cap would have made no further update. With the cap raised to 22, training resumed at step 20 and finished at step 22 in 19.8 seconds. The log still contains the step 5 loss of 0.223. The best checkpoint remains step 20 because the step 22 validation loss was 0.261, slightly above 0.261 at step 20. The base weight file was not modified.
 
 ## Base-model evaluation
 

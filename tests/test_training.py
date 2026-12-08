@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from transformers import AutoTokenizer
 
-from bistuncoder.training.checkpoint import latest_checkpoint
+from bistuncoder.training.checkpoint import latest_checkpoint, profile_for_resume
 from bistuncoder.training.collator import assistant_labels
-from bistuncoder.training.trainer import TrainingRefused, refuse_measured_oom, resolve_profile
+from bistuncoder.training.trainer import TrainingRefused, refuse_measured_oom, resolve_profile, train
 from bistuncoder.utils.hardware import find_project_root
 
 ROOT = find_project_root(Path(__file__).resolve())
@@ -49,6 +49,29 @@ def test_measured_oom_refuses_to_start(tmp_path: Path):
     with pytest.raises(TrainingRefused, match="not changed"):
         refuse_measured_oom(tmp_path, 1024)
     refuse_measured_oom(tmp_path, 512)
+
+
+@pytest.mark.skipif(
+    not (ROOT / "checkpoints" / "smoke" / "checkpoint-20" / "trainer_state.json").is_file(),
+    reason="smoke checkpoint is not present",
+)
+def test_finished_smoke_checkpoint_does_not_resume_without_more_steps():
+    import torch
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is required to reach the resume check")
+    with pytest.raises(TrainingRefused, match="No further optimizer update was made"):
+        train(ROOT, "smoke", resume="latest")
+
+
+def test_resume_uses_the_only_profile_with_a_checkpoint(tmp_path: Path):
+    smoke = tmp_path / "checkpoints" / "smoke" / "checkpoint-20"
+    smoke.mkdir(parents=True)
+    assert profile_for_resume(tmp_path) == "smoke"
+    other = tmp_path / "checkpoints" / "starter" / "checkpoint-1"
+    other.mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="Pass --profile"):
+        profile_for_resume(tmp_path)
 
 
 def test_latest_checkpoint_picks_the_highest_step(tmp_path: Path):

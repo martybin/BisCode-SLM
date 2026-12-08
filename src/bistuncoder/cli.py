@@ -106,6 +106,7 @@ def build_parser() -> argparse.ArgumentParser:
     train = sub.add_parser("train", help="Run QLoRA supervised fine-tuning.")
     train.add_argument("--profile", default=None, choices=["smoke", "starter", "standard", "advanced"])
     train.add_argument("--resume", default=None)
+    train.add_argument("--max-steps", type=int, default=None)
 
     compare = sub.add_parser("compare", help="Compare base and adapter benchmark results.")
     compare.add_argument("--adapter", default="adapters/best")
@@ -414,19 +415,31 @@ def run_evaluate(base: bool, adapter: str | None, limit: int, json_output: bool)
     return 0
 
 
-def run_train(profile: str | None, resume: str | None) -> int:
+def run_train(profile: str | None, resume: str | None, max_steps: int | None) -> int:
+    from bistuncoder.models.loader import ModelLoadError
+    from bistuncoder.models.lora import LoraSetupError
+    from bistuncoder.training.checkpoint import profile_for_resume
+    from bistuncoder.training.trainer import TrainingRefused, train
+
+    if resume and not profile:
+        try:
+            profile = profile_for_resume(find_project_root())
+        except FileNotFoundError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if not profile:
         print(
             "Pass --profile smoke, starter, standard, or advanced. Nothing was launched.",
             file=sys.stderr,
         )
         return 2
-    from bistuncoder.models.loader import ModelLoadError
-    from bistuncoder.models.lora import LoraSetupError
-    from bistuncoder.training.trainer import TrainingRefused, train
-
     try:
-        summary = train(find_project_root(), profile, resume=resume)
+        summary = train(
+            find_project_root(),
+            profile,
+            resume=resume,
+            max_steps_override=max_steps,
+        )
     except (TrainingRefused, ModelLoadError, LoraSetupError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -459,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     if command == "evaluate":
         return run_evaluate(args.base, args.adapter, args.limit, args.json)
     if command == "train":
-        return run_train(args.profile, args.resume)
+        return run_train(args.profile, args.resume, args.max_steps)
 
     subcommand = None
     if command == "model":

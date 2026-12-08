@@ -21,7 +21,11 @@ from bistuncoder.models.loader import load_pretrained_model
 from bistuncoder.models.lora import attach_lora, lora_profile
 from bistuncoder.models.registry import project_selection
 from bistuncoder.training.callbacks import MetricsCallback
-from bistuncoder.training.checkpoint import latest_checkpoint, write_run_metadata
+from bistuncoder.training.checkpoint import (
+    checkpoint_global_step,
+    latest_checkpoint,
+    write_run_metadata,
+)
 from bistuncoder.training.collator import fits_without_truncating_assistant
 from bistuncoder.utils.hardware import find_project_root, resolve_precision_flags
 from bistuncoder.utils.seed import set_seed
@@ -130,11 +134,16 @@ def train(
     profile_name: str = "smoke",
     resume: str | None = None,
     lora_name: str = "default",
+    max_steps_override: int | None = None,
 ) -> dict:
     root = project_root or find_project_root()
     if not torch.cuda.is_available():
         raise TrainingRefused("CUDA is not available, so QLoRA training cannot start.")
     settings = resolve_profile(root, profile_name)
+    if max_steps_override is not None:
+        if max_steps_override < 1:
+            raise TrainingRefused("--max-steps must be a positive number.")
+        settings["max_steps"] = max_steps_override
     seq_length = int(settings["max_seq_length"])
     refuse_measured_oom(root, seq_length, lora_name)
     set_seed(int(settings["seed"]))
@@ -151,11 +160,22 @@ def train(
             resume_path = latest_checkpoint(output_dir)
         if resume_path is None or not Path(resume_path).is_dir():
             raise TrainingRefused(f"No checkpoint to resume for profile {profile_name}.")
+        resume_path = Path(resume_path)
     elif latest_checkpoint(output_dir) is not None:
         raise TrainingRefused(
             f"Checkpoints already exist in {output_dir}. "
             "Pass --resume latest to continue that run. A new run was not started."
         )
+    resumed_from_step = None
+    if resume_path is not None:
+        resumed_from_step = checkpoint_global_step(resume_path)
+        planned_cap = int(settings["max_steps"]) if settings.get("max_steps") else -1
+        if planned_cap > 0 and resumed_from_step >= planned_cap:
+            raise TrainingRefused(
+                f"Checkpoint {resume_path.name} is already at step {resumed_from_step}, "
+                f"and this run stops at step {planned_cap}. "
+                "No further optimizer update was made."
+            )
 
     print(f"Loading the 4-bit model and {lora_name} LoRA for profile {profile_name}.", flush=True)
     loaded = load_pretrained_model(root, generate_tokens=0)
@@ -183,6 +203,16 @@ def train(
     if not train_rows:
         raise TrainingRefused("No training samples fit the sequence length. Nothing was updated.")
     fingerprint = dataset_fingerprint(train_rows)
+    if resume_path is not None:
+        previous_meta = output_dir / "training_meta.json"
+        if previous_meta.is_file():
+            previous = json.loads(previous_meta.read_text(encoding="utf-8"))
+            previous_fingerprint = previous.get("dataset_fingerprint")
+            if previous_fingerprint and previous_fingerprint != fingerprint:
+                raise TrainingRefused(
+                    "The prepared dataset no longer matches the checkpoint fingerprint. "
+                    "Resume was not started."
+                )
     selection = project_selection(root)
     metadata = {
         "model_id": model_id,
@@ -281,6 +311,12 @@ def train(
     )
     try:
         result = trainer.train(resume_from_checkpoint=str(resume_path) if resume_path else None)
+    except KeyboardInterrupt:
+        trainer._save_checkpoint(trainer.model, trial=None)
+        raise TrainingRefused(
+            "Training was interrupted after saving a checkpoint. "
+            "Resume with `bistuncoder train --resume latest`."
+        ) from None
     except torch.cuda.OutOfMemoryError as exc:
         raise TrainingRefused(
             "CUDA ran out of memory during a training step. "
@@ -298,7 +334,9 @@ def train(
         "train_samples": len(train_rows),
         "eval_samples": len(eval_rows),
         "train_dropped_for_length": train_dropped,
+        "resumed_from_step": resumed_from_step,
         "global_step": int(trainer.state.global_step),
+        "best_model_checkpoint": getattr(trainer.state, "best_model_checkpoint", None),
         "train_loss": float(result.training_loss),
         "adapter_dir": str(adapter_dir),
         "checkpoint_dir": str(output_dir),
