@@ -8,9 +8,20 @@ from pathlib import Path
 import pytest
 from transformers import AutoTokenizer
 
-from bistuncoder.training.checkpoint import latest_checkpoint, profile_for_resume
+from bistuncoder.training.checkpoint import (
+    checkpoint_global_step,
+    latest_checkpoint,
+    profile_for_resume,
+    write_run_metadata,
+)
 from bistuncoder.training.collator import assistant_labels
-from bistuncoder.training.trainer import TrainingRefused, refuse_measured_oom, resolve_profile, train
+from bistuncoder.training.trainer import (
+    TrainingRefused,
+    refuse_measured_oom,
+    resolve_profile,
+    train,
+    training_schedule,
+)
 from bistuncoder.utils.hardware import find_project_root
 
 ROOT = find_project_root(Path(__file__).resolve())
@@ -26,6 +37,41 @@ def test_smoke_profile_is_one_epoch_at_512_and_bf16_only():
     assert settings["bf16"] is True
     assert settings["fp16"] is False
     assert settings["packing"] is False
+
+
+def test_gradient_accumulation_sets_the_optimizer_update_count():
+    smoke = resolve_profile(ROOT, "smoke")
+    schedule = training_schedule(smoke, 100)
+    assert schedule["gradient_accumulation_steps"] == 16
+    assert schedule["updates_per_epoch"] == 7
+    assert schedule["planned_updates"] == 20
+    assert schedule["warmup_steps"] == 0
+    assert schedule["eval_steps"] == 20
+    assert schedule["save_steps"] == 20
+
+    one_epoch = dict(smoke)
+    one_epoch["max_steps"] = None
+    without_cap = training_schedule(one_epoch, 100)
+    assert without_cap["planned_updates"] == 7
+    assert without_cap["updates_per_epoch"] == 7
+
+    no_accumulation = dict(smoke)
+    no_accumulation["max_steps"] = None
+    no_accumulation["gradient_accumulation_steps"] = 1
+    assert training_schedule(no_accumulation, 10)["planned_updates"] == 10
+
+
+def test_checkpoint_step_and_metadata_round_trip(tmp_path: Path):
+    first = tmp_path / "checkpoint-20"
+    second = tmp_path / "checkpoint-22"
+    first.mkdir()
+    second.mkdir()
+    (second / "trainer_state.json").write_text(json.dumps({"global_step": 22}), encoding="utf-8")
+    assert latest_checkpoint(tmp_path) == second
+    assert checkpoint_global_step(second) == 22
+    meta = tmp_path / "training_meta.json"
+    write_run_metadata(meta, {"dataset_fingerprint": "abc", "profile": "smoke"})
+    assert json.loads(meta.read_text(encoding="utf-8"))["dataset_fingerprint"] == "abc"
 
 
 def test_starter_profile_stays_at_its_configured_length():

@@ -19,6 +19,7 @@ from bistuncoder.api.server import (
     assert_local_bind,
     bind_is_allowed,
     create_app,
+    finish_reason,
     parse_chat_request,
     parse_completion_request,
     sse_chunks,
@@ -52,6 +53,12 @@ class FakeSession:
             "stopped_on_eos": True,
             "dropped_messages": 0,
         }
+
+
+def test_generation_stops_on_eos_or_the_token_cap():
+    assert finish_reason({"stopped_on_eos": True}, False) == "stop"
+    assert finish_reason({"stopped_on_eos": False}, True) == "stop"
+    assert finish_reason({"stopped_on_eos": False}, False) == "length"
 
 
 def test_public_bind_is_refused_and_loopback_is_allowed():

@@ -65,6 +65,40 @@ def resolve_profile(project_root: Path, profile_name: str) -> dict:
     return merged
 
 
+def training_schedule(settings: dict, train_rows: int) -> dict:
+    """Optimizer updates after gradient accumulation.
+
+    A positive max_steps replaces the epoch count. Warmup is a fraction of
+    the updates that will actually run.
+    """
+    max_steps = settings.get("max_steps")
+    max_steps = int(max_steps) if max_steps else -1
+    eval_steps = int(settings["eval_steps"])
+    save_steps = int(settings["save_steps"])
+    if max_steps > 0:
+        eval_steps = min(eval_steps, max_steps)
+        save_steps = min(save_steps, max_steps)
+    batch = int(settings["per_device_train_batch_size"])
+    accumulation = int(settings["gradient_accumulation_steps"])
+    if batch < 1 or accumulation < 1:
+        raise TrainingRefused("Batch size and gradient accumulation must be at least 1.")
+    if train_rows < 1:
+        raise TrainingRefused("No training samples fit the sequence length. Nothing was updated.")
+    updates_per_epoch = max(1, math.ceil(train_rows / (batch * accumulation)))
+    planned_updates = (
+        max_steps if max_steps > 0 else int(updates_per_epoch * float(settings["num_train_epochs"]))
+    )
+    return {
+        "max_steps": max_steps,
+        "eval_steps": eval_steps,
+        "save_steps": save_steps,
+        "gradient_accumulation_steps": accumulation,
+        "updates_per_epoch": updates_per_epoch,
+        "planned_updates": planned_updates,
+        "warmup_steps": int(planned_updates * float(settings["warmup_ratio"])),
+    }
+
+
 def refuse_measured_oom(project_root: Path, seq_length: int, lora_name: str = "default") -> None:
     path = project_root / "outputs" / "benchmarks" / f"memory-{lora_name}.json"
     if not path.is_file():
@@ -235,25 +269,11 @@ def train(
     }
     write_run_metadata(output_dir / "training_meta.json", metadata)
 
-    max_steps = settings.get("max_steps")
-    max_steps = int(max_steps) if max_steps else -1
-    eval_steps = int(settings["eval_steps"])
-    save_steps = int(settings["save_steps"])
-    if max_steps > 0:
-        eval_steps = min(eval_steps, max_steps)
-        save_steps = min(save_steps, max_steps)
-    updates_per_epoch = max(
-        1,
-        math.ceil(
-            len(train_rows)
-            / (
-                int(settings["per_device_train_batch_size"])
-                * int(settings["gradient_accumulation_steps"])
-            )
-        ),
-    )
-    planned_updates = max_steps if max_steps > 0 else int(updates_per_epoch * float(settings["num_train_epochs"]))
-    warmup_steps = int(planned_updates * float(settings["warmup_ratio"]))
+    schedule = training_schedule(settings, len(train_rows))
+    max_steps = schedule["max_steps"]
+    eval_steps = schedule["eval_steps"]
+    save_steps = schedule["save_steps"]
+    warmup_steps = schedule["warmup_steps"]
     has_eval = bool(eval_rows)
 
     log_dir = root / "logs" / profile_name

@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 13 is in place: the smoke adapter can be exported, merged to bf16, and quantized to GGUF. The starter epoch has not been started.
+Phase 14 closes the command set. The measurements in the sections below are from this machine. The starter epoch has not been started.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -25,9 +25,25 @@ Phase 13 is in place: the smoke adapter can be exported, merged to bf16, and qua
 | 11 | Base vs adapter comparison | `bistuncoder compare` |
 | 12 | Local API | `bistuncoder serve` |
 | 13 | Export | `bistuncoder export` |
-| 14 | Remaining tests and docs | — |
+| 14 | Tests and the command guide | `make test` |
 
 The starter training profile is still refused at sequence length 1,024.
+
+## Commands
+
+From the repository root:
+
+```bash
+.venv/bin/bistuncoder doctor
+.venv/bin/bistuncoder chat --adapter adapters/smoke
+.venv/bin/bistuncoder serve --adapter adapters/smoke
+.venv/bin/bistuncoder compare --adapter adapters/smoke
+make test
+```
+
+`chat` is the interactive session. `/clear` forgets the conversation and `/exit` leaves. Repeat `--prompt` for another turn in one process. `serve` listens on `127.0.0.1:8000` and accepts the model name `bistuncoder`. A public bind address is refused.
+
+`make test` runs the unit suite and skips the GPU load and LoRA tests. `make gpu-test` runs those two files against the configured 7B model. The unit suite does not train and does not download weights.
 
 ## Environment that was verified
 
@@ -53,6 +69,8 @@ These packages were already installed together. doctor reads them and does not u
 | pytest | 9.2.0 |
 | peft | 0.22.0 |
 | bitsandbytes | 0.50.2 |
+| trl | 1.19.0 |
+| gguf | 0.19.0 |
 
 `peft` 0.22.0 and `bitsandbytes` 0.50.2 were installed with a dry-run that showed they would not replace torch. After installation, `torch.__version__` was still `2.15.0+cu132` and CUDA stayed available.
 
@@ -85,8 +103,8 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
 .venv/bin/bistuncoder data preview --profile starter --limit 3
-.venv/bin/python -m pytest -q
-BISTUNCODER_GPU_TESTS=1 .venv/bin/python -m pytest -q tests/test_model_load_gpu.py
+make test
+make gpu-test
 ```
 
 `make doctor` and `make test` call the same commands. `make install` is the editable install with `--no-deps`.
@@ -115,7 +133,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 109 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 112 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -343,7 +361,7 @@ The merge dequantizes each NF4 matrix on the GPU, adds that matrix’s LoRA delt
 
 The GGUF file is GGUF V3, architecture `qwen2`, with 339 tensors, the Qwen chat template, and end-token id 151645. `llama-quantize` loaded the F16 conversion and wrote Q4_K_M in 43.2 seconds. The quantized model is 4,459.81 MiB, 4.91 bits per weight, reduced from 14,525.64 MiB. Ollama 0.40 rejected a direct safetensors quantize of `Qwen2ForCausalLM`. Registering the Q4 file as `bistuncoder:smoke` succeeded, and a generation request then stopped with `GGML_ASSERT(nb10 % sizeof(src1_t) == 0)`. That Ollama model was removed. The GGUF file is still on disk.
 
-## What is not tested yet
+## Limits
 
 - The Unsloth package, because installing it would replace PyTorch
 - A successful generation from the Q4_K_M GGUF. Ollama stopped with a GGML assertion.
