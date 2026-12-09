@@ -19,9 +19,7 @@ from bistuncoder.utils.hardware import (
 )
 
 # command, subcommand -> phase that implements it
-UNIMPLEMENTED: dict[tuple[str, str | None], int] = {
-    ("export", None): 13,
-}
+UNIMPLEMENTED: dict[tuple[str, str | None], int] = {}
 
 PHASE_NOTES = {
     2: "pretrained model loading and 4-bit quantization",
@@ -636,6 +634,30 @@ def run_serve(adapter: str | None, base: bool, host: str, port: int) -> int:
     return 0
 
 
+def run_export(fmt: str, adapter: str) -> int:
+    from bistuncoder.export.exporter import ExportError, export_adapter, export_gguf, export_merged
+
+    def progress(message: str) -> None:
+        print(message, file=sys.stderr)
+
+    root = find_project_root()
+    try:
+        if fmt == "adapter":
+            report = export_adapter(root, adapter)
+        elif fmt == "merged":
+            report = export_merged(root, adapter, progress=progress)
+        elif fmt == "gguf":
+            report = export_gguf(root, adapter, progress=progress)
+        else:
+            print(f"Unknown export format {fmt}. Nothing was written.", file=sys.stderr)
+            return 2
+    except ExportError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -668,6 +690,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_chat(args)
     if command == "serve":
         return run_serve(args.adapter, args.base, args.host, args.port)
+    if command == "export":
+        return run_export(args.format, args.adapter)
 
     subcommand = None
     if command == "model":

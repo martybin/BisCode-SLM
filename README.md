@@ -8,7 +8,7 @@ The training configs assume one NVIDIA RTX A2000 with 12 GiB of VRAM. `bistuncod
 
 ## Current phase
 
-Phase 12 is in place: a local API serves the smoke adapter on `127.0.0.1:8000`. The starter epoch has not been started.
+Phase 13 is in place: the smoke adapter can be exported, merged to bf16, and quantized to GGUF. The starter epoch has not been started.
 
 | Phase | What it adds | Command |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Phase 12 is in place: a local API serves the smoke adapter on `127.0.0.1:8000`. 
 | 13 | Export | `bistuncoder export` |
 | 14 | Remaining tests and docs | — |
 
-`export` parses, then exits with a message. It does not download, train, or write weight files.
+The starter training profile is still refused at sequence length 1,024.
 
 ## Environment that was verified
 
@@ -78,6 +78,9 @@ From the repository root, with the existing virtualenv:
 .venv/bin/bistuncoder evaluate --adapter adapters/smoke --limit 5
 .venv/bin/bistuncoder compare --adapter adapters/smoke
 .venv/bin/bistuncoder serve --adapter adapters/smoke
+.venv/bin/bistuncoder export --format adapter --adapter adapters/smoke
+.venv/bin/bistuncoder export --format merged --adapter adapters/smoke
+.venv/bin/bistuncoder export --format gguf --adapter adapters/smoke
 .venv/bin/bistuncoder data download --profile starter
 .venv/bin/bistuncoder data prepare --profile starter
 .venv/bin/bistuncoder data validate --profile starter
@@ -112,7 +115,7 @@ tests/
 
 ## Doctor result on this machine
 
-During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 103 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
+During phase 1, `.venv/bin/python -m pytest -q` reported 26 passed and `.venv/bin/bistuncoder doctor --strict` exited 0. The current suite reports 109 passed and skips the GPU load and LoRA tests unless `BISTUNCODER_GPU_TESTS=1`. Those GPU tests passed on this machine. The smoke training run completed from `bistuncoder train --profile smoke`.
 
 - GPU: NVIDIA GeForce RTX 5070 Laptop GPU, compute capability 12.0
 - CUDA runtime 13.2, driver CUDA 13.2, NVIDIA driver 595.112.07
@@ -324,10 +327,26 @@ Splits with seed 42: train 2747, validation 116, test 137. Validation passed, in
 
 OpenCoder rejected 46,931 rows as longer than 1024 tokens and 1,788 as benchmark overlap with the local HumanEval and MBPP files. CommitPackFT rejected 4,580 Python files that did not parse. The kept CommitPack rows are edits, and the prompt does not call every commit a bug fix. Stack Smol stayed disabled.
 
+## Export
+
+`bistuncoder export` reads `adapters/smoke`. The original file `models/qwen-coder-7b/model.safetensors` stayed at its 2026-12-07 14:56:17 timestamp after every export.
+
+| Format | Output | Measured size |
+| --- | --- | --- |
+| Adapter | `exports/smoke/adapter/adapter_model.safetensors` | 161,533,192 bytes |
+| Merged bf16 | `exports/smoke/merged`, 8 safetensors shards | 15,231,233,024 bytes |
+| GGUF Q4_K_M | `exports/smoke/gguf/bistuncoder-smoke-Q4_K_M.gguf` | 4,683,016,128 bytes |
+
+The adapter copy matches the saved LoRA file. Its SHA-256 is `d823cc9e3447c05b2a01050f0f196b3c014856a5f2dde8f1ff8bfc26416b73a3`.
+
+The merge dequantizes each NF4 matrix on the GPU, adds that matrix’s LoRA delta, and writes bf16 shards from CPU memory. The full bf16 model was not loaded into VRAM. All 196 LoRA matrices were applied, and 143 other tensors were copied. `model.layers.0.mlp.down_proj.weight` in the first shard matched a fresh dequantization plus its LoRA delta exactly. Free disk before the merge was 105,635,508,224 bytes and available RAM was 26,371,055,616 bytes.
+
+The GGUF file is GGUF V3, architecture `qwen2`, with 339 tensors, the Qwen chat template, and end-token id 151645. `llama-quantize` loaded the F16 conversion and wrote Q4_K_M in 43.2 seconds. The quantized model is 4,459.81 MiB, 4.91 bits per weight, reduced from 14,525.64 MiB. Ollama 0.40 rejected a direct safetensors quantize of `Qwen2ForCausalLM`. Registering the Q4 file as `bistuncoder:smoke` succeeded, and a generation request then stopped with `GGML_ASSERT(nb10 % sizeof(src1_t) == 0)`. That Ollama model was removed. The GGUF file is still on disk.
+
 ## What is not tested yet
 
 - The Unsloth package, because installing it would replace PyTorch
-- Export to a merged model or GGUF
+- A successful generation from the Q4_K_M GGUF. Ollama stopped with a GGML assertion.
 - Loading `Qwen/Qwen3.5-9B` weights
 - The standard and advanced data profiles. This run used the starter cap.
 - A full HumanEval or MBPP score. The base evaluation used the first five tasks.

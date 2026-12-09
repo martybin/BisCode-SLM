@@ -27,6 +27,8 @@ outputs/**
 !outputs/.gitkeep
 logs/**
 !logs/.gitkeep
+exports/**
+!exports/.gitkeep
 
 datasets/raw/**
 !datasets/raw/.gitkeep
